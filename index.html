@@ -415,6 +415,15 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
 
 /* 당겨오기 */
 #pulls{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.pchips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.pchips button{height:34px;padding:0 12px;border-radius:17px;border:1.5px solid var(--line);font-size:14px}
+.pchips button[aria-pressed="true"]{background:var(--fg,#fff);color:var(--bg,#000);border-color:transparent;font-weight:700}
+.pullbtn .pr{font-size:11px;font-weight:700;padding:2px 6px;border-radius:8px;background:var(--c);color:#fff;white-space:nowrap}
+.pullbtn.over{opacity:.45}
+.pullbtn .rk{font-size:12px;opacity:.65;white-space:nowrap}
+.pullbtn .pn{display:block;font-size:12px;opacity:.7;margin-top:2px}
+.dday{margin:6px 0 0;font-size:14px;line-height:1.45;color:var(--mute)}
+.dday b{color:var(--fg,inherit)}
 .pullbtn{width:100%;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;text-align:left;border-left:5px solid var(--c)}
 .pullbtn:active{background:var(--soft)}
 .pullbtn .pg{font-weight:700;min-width:44px;color:var(--c)}
@@ -492,6 +501,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
       </div>
     </div>
     <div class="prog"><div class="bar"><b id="day-bar" style="width:0"></b></div><span class="num" id="day-num"></span></div>
+    <p class="dday" id="dday" hidden></p>
 
     <div class="sec">
       <div class="sec-head"><h3>시간표<span class="cnt" id="plan-cnt"></span></h3><button class="addbtn" data-act="add" data-col="plans">+ 시간표</button></div>
@@ -499,6 +509,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     </div>
     <div class="sec" id="pull-sec" hidden>
       <div class="sec-head"><h3>남는 시간에 당겨오기</h3></div>
+      <div class="pchips" id="pull-time"></div>
       <p class="hint" id="pull-hint"></p>
       <ul id="pulls"></ul>
     </div>
@@ -528,7 +539,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
 <div class="tmr" id="tmr" hidden role="dialog" aria-label="타이머"></div>
 <div class="toast" id="toast" hidden></div>
 
-<script src="cheers.js?v=1"></script>
+<script src="cheers.js?v=2"></script>
 <script src="gh-store.js?v=1"></script>
 <script>
 (function(){
@@ -568,6 +579,15 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
   /* 새벽 3시까지는 전날로 본다 */
   var studyNow=function(){return new Date(Date.now()-3*3600e3)};
   var today=ymd(studyNow());
+  /* 앱을 켜 둔 채 새벽 3시가 지나면 '오늘'을 새 날짜로(보던 날이 오늘이었으면 같이 넘어감) */
+  function refreshToday(){
+    var t=ymd(studyNow());if(t===today)return;
+    var was=S.sel===today;today=t;
+    if(was){S.sel=t;var nd=studyNow();S.vy=nd.getFullYear();S.vm=nd.getMonth()+1}
+    render();try{if(T.open)renderTimer()}catch(e){}
+  }
+  setInterval(function(){try{refreshToday()}catch(e){}},60000);
+  document.addEventListener("visibilitychange",function(){if(!document.hidden){try{refreshToday()}catch(e){}}});
   var S={sel:today,vy:studyNow().getFullYear(),vm:studyNow().getMonth()+1,subjects:SUBJECTS_DEFAULT,
          goals:[],plans:[],todos:[],sessions:[],backlog:[],catf:"all",profile:{name:""},
          loaded:{goals:false,plans:false,todos:false,sessions:false,backlog:true},db:null,dbChecked:false,live:{},view:"day"};
@@ -667,6 +687,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
   function tidy(col,o){
     if(col==="plans"||col==="todos"||col==="goals"||col==="backlog"){
       if(o.title)o.title=tidyTitle(o.title);
+      if(col==="backlog"&&o.note)o._note=o.note;
       if(col!=="todos"||/러닝|식사·화장실|학교에서 해도/.test(o.note||""))delete o.note;
       if(col==="goals"){
         var gm=String(o.title||"").match(/^(.*?) (\d+)개 · (.+?) \((\d+)-(\d+)~(\d+)-(\d+)\)$/);
@@ -753,64 +774,147 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     $("#todos").innerHTML=loading()?ld:todos.length?todos.map(function(p){return itemRow("todos",p)}).join(""):
       '<li class="empty">체크리스트가 비어 있어요.</li>';
     $("#sessions").innerHTML=loading()?ld:sess.length?sess.map(sessionRow).join(""):
-      '<li class="empty">타이머로 공부하면 여기에 기록돼요.</li>';    renderPull();
+      '<li class="empty">타이머로 공부하면 여기에 기록돼요.</li>';    renderPull();renderDday();
   }
   /* ---------- 남는 시간에 당겨오기 (과목별 다음 항목) ---------- */
+  /* one: 하루 1개 규칙 과목(당기면 같은 날 2개가 됨), from:"backlog" = 보관함에서 가져옴 */
   var PULL_GROUPS=[
     {key:"미적",sub:"math",f:function(p){return /^수학-(미적분1\(내신\)|미적분1복습|RPM미적분\(정시\)|미적분1책복습)$/.test(p.trk||"")}},
     {key:"대수",sub:"math",f:function(p){return /^수학-(대수|자이스토리대수)$/.test(p.trk||"")}},
     {key:"기하",sub:"geometry",f:function(p){return p.subject==="geometry"}},
     {key:"물리",sub:"physics",f:function(p){return p.subject==="physics"}},
-    {key:"생명",sub:"biology",f:function(p){return p.subject==="biology"}},
     {key:"영어",sub:"english",f:function(p){return /^영어/.test(p.trk||"")}},
+    {key:"쎈 짝수",sub:"geometry",from:"backlog",f:function(p){return /^쎈 기하.*짝수번/.test(p.title||"")}},
+    {key:"생명",sub:"biology",one:true,f:function(p){return p.subject==="biology"}},
     {key:"브크",sub:"korean",f:function(p){return p.trk==="국어-비문학(CC)"},bk:true}
   ];
+  /* 날짜별 추천 순서: 시험 전에는 뒤쪽에 무거운 날이 많은 순서(미적 → 물리 → 기하 → 영어), 시험 주간에는 다음 시험 과목 먼저 */
+  function pullOrder(d){
+    if(d<="2026-12-13")return ["미적","물리","기하","영어","쎈 짝수","생명"];
+    if(d==="2026-12-14")return ["기하","쎈 짝수","영어","미적","물리"];
+    if(d<="2026-12-16")return ["미적","물리"];
+    if(d==="2026-12-17")return ["물리"];
+    return ["대수","미적","브크","영어","기하","물리","생명"];
+  }
+  /* 그 과목 시험일 뒤 항목은 기말 전에는 당기지 않음 */
+  var PULL_EXAM={"미적":"2026-12-17","기하":"2026-12-15","영어":"2026-12-15","물리":"2026-12-18","생명":"2026-12-14","쎈 짝수":null};
+  var EXAMS=[["2026-12-14","국어·생명"],["2026-12-15","영어·기하"],["2026-12-16","소프트웨어"],["2026-12-17","미적분Ⅰ"],["2026-12-18","중국어·물리"]];
+  var PULL_TIMES=[20,40,60,90];
+  function pullMin(){try{var v=Number(localStorage.getItem("sp-pullmin"));if(PULL_TIMES.indexOf(v)>=0)return v}catch(e){}return 40}
   function pullKey(p){return [p.date,p.col==="todos"?({school:0,meal:1}[p.slot]||0):2,p.col==="todos"?(p.order||0):clock2min(p.start)]}
-  function pullNext(g){
-    var ok=function(p){return !p.done&&p.date>today&&p.slot!=="marker"&&!/기말 복습/.test(p.title||"")&&g.f(p)};
+  function pullList(g){
+    if(g.from==="backlog"){
+      var num=function(t){var m=String(t||"").match(/(\d+)\/\d+/);return m?Number(m[1]):999};
+      return S.backlog.filter(function(p){return !p.done&&g.f(p)}).map(function(p){return {col:"backlog",it:p}}).sort(function(a,b){return num(a.it.title)-num(b.it.title)});
+    }
+    var lim=today<="2026-12-18"?PULL_EXAM[g.key]:null, rev=today>="2026-12-12";
+    var ok=function(p){return !p.done&&p.date>today&&p.slot!=="marker"&&(rev||!/기말 복습/.test(p.title||""))&&!(lim&&p.date>lim)&&
+      !(p.trk==="영어 내신"&&p.date==="2026-12-14")&&g.f(p)};
     var c=S.plans.filter(ok).map(function(p){return {col:"plans",it:p,date:p.date,start:p.start}}).concat(
           S.todos.filter(ok).map(function(p){return {col:"todos",it:p,date:p.date,slot:p.slot,order:p.order}}));
     c.sort(function(a,b){var x=pullKey(a),y=pullKey(b);for(var i=0;i<3;i++){if(x[i]<y[i])return -1;if(x[i]>y[i])return 1}return 0});
-    return c[0];
+    return c;
   }
+  function pullNext(g){return pullList(g)[0]}
   var pullArm=null, pullLock=0;
   function lastPull(){try{return localStorage.getItem("sp-lastpull")||""}catch(e){return ""}}
   function renderPull(){
     var sec=$("#pull-sec");if(!sec)return;
-    if(S.sel!==today||loading()){sec.hidden=true;return}
-    var exam=today<="2026-12-13", lp=lastPull(), wantBk=exam&&lp==="exam", rows="";
-    PULL_GROUPS.forEach(function(g){
-      if(exam&&g.key==="대수")return;
-      var nx0=pullNext(g);if(!nx0)return;var it=nx0.it;
-      var sb=subj(g.sub), d=parse(it.date), nx=exam&&(g.bk?wantBk:!wantBk);
-      rows+='<li><button class="pullbtn'+(nx?" next":"")+'" style="--c:'+esc(sb.color)+'" data-act="pull" data-col="'+nx0.col+'" data-id="'+esc(it.id)+'" data-bk="'+(g.bk?1:0)+'">'+
-        '<span class="pg">'+esc(g.key)+'</span><span class="pt">'+esc(it.title)+'</span><span class="pm">'+(it.est>0?it.est+"분 · ":"")+(d.getMonth()+1)+"/"+d.getDate()+'</span></button></li>';
+    if(S.sel!==today||loading()||!S.db){sec.hidden=true;return}
+    var exam=today<="2026-12-13", lp=lastPull(), wantBk=exam&&lp==="exam", rows="", T0=pullMin(), ord=pullOrder(today);
+    /* 새벽 3시(27:00)를 넘기지 않게: 가져올 자리부터 27:00까지만 씀 */
+    var room=27*60-clock2min(pullStart("",0).start), T=Math.max(0,Math.min(T0,room));
+    var groups=PULL_GROUPS.filter(function(g){
+      if(ord)return ord.indexOf(g.key)>=0||(exam&&g.bk);
+      return !g.from;
+    });
+    if(ord)groups.sort(function(a,b){var x=ord.indexOf(a.key),y=ord.indexOf(b.key);return (x<0?99:x)-(y<0?99:y)});
+    /* 추천: 차례(시험 과목/브크) 안에서, 고른 시간 안에 끝나는 첫 과목(하루 1개 과목은 빼고) */
+    var info=groups.map(function(g){
+      var L=pullList(g);if(!L.length)return null;
+      var n=0,sum=0;for(var i=0;i<L.length;i++){var e=L[i].it.est>0?L[i].it.est:30;if(sum+e>T)break;sum+=e;n++}
+      return {g:g,L:L,n:n,sum:sum};
+    }).filter(Boolean);
+    var rec=null;
+    info.forEach(function(x){if(rec||x.g.one||!x.n)return;if(exam&&(x.g.bk?!wantBk:wantBk))return;rec=x});
+    if(!rec)info.forEach(function(x){if(!rec&&!x.g.one&&x.n)rec=x});   /* 차례 과목이 시간 안에 안 들어가면 들어가는 다른 과목 */
+    var rank=0;
+    info.forEach(function(x){
+      var g=x.g,it=x.L[0].it,sb=subj(g.sub),d=it.date?parse(it.date):null,nx=exam&&(g.bk?wantBk:!wantBk);
+      if(ord&&!g.bk&&!g.one&&x!==rec)rank++;
+      var badge=x===rec?'<span class="pr">추천</span>':(ord&&!g.bk&&!g.one?'<span class="rk">'+rank+'순위</span>':"");
+      var note=g.one?"하루 1개 과목이라 되도록 안 당겨요":(x.n?(x.n>1?T+"분이면 "+x.n+"개까지 (하나씩 가져오기)":T+"분 안에 끝나요"):(it.est||30)+"분짜리라 "+(T<T0?"새벽 3시 전에":T+"분 안에")+" 안 끝나요");
+      rows+='<li><button class="pullbtn'+(nx?" next":"")+(x.n&&!g.one?"":" over")+'" style="--c:'+esc(sb.color)+'" data-act="pull" data-col="'+x.L[0].col+'" data-id="'+esc(it.id)+'" data-bk="'+(g.bk?1:0)+'">'+
+        '<span class="pg">'+esc(g.key)+'</span><span class="pt">'+esc(it.title)+'<span class="pn">'+esc(note)+'</span></span>'+badge+'<span class="pm">'+(it.est>0?it.est+"분":"")+(d?" · "+(d.getMonth()+1)+"/"+d.getDate():" · 보관함")+'</span></button></li>';
     });
     sec.hidden=!rows;
     $("#pulls").innerHTML=rows;
-    $("#pull-hint").textContent=exam?("오늘 계획을 다 하고 시간이 남으면: 시험기간 과목 하나 → 브크 하나 번갈아. 지금은 "+(wantBk?"브크":"시험기간 과목")+" 차례예요(테두리 표시). 두 번 누르면 그 과목 다음 항목을 오늘 맨 뒤로 가져와요."):
-      "두 번 누르면 그 과목의 다음 항목을 오늘 맨 뒤로 가져와요.";
+    $("#pull-time").innerHTML='<span class="hint" style="align-self:center">남은 시간</span>'+PULL_TIMES.map(function(m){return '<button data-act="pull-min" data-min="'+m+'" aria-pressed="'+(m===T)+'">'+(m<60?m+"분":m===60?"1시간":"1시간 반+")+'</button>'}).join("");
+    var st0=pullStart("",0).start, left=room<T0&&room>0?"가져오면 "+showT(st0)+"부터라 새벽 3시까지 "+room+"분 남아요(끝낸 항목은 체크해 주세요). ":"";
+    $("#pull-hint").textContent=left+(room<=0?"새벽 3시까지 남은 시간이 없어요. 오늘은 여기까지!":"오늘 계획을 다 끝내고 남은 시간을 고른 뒤 '추천'을 두 번 누르세요. 하나 끝내면 다시 고르면 돼요."+(exam?" 지금은 "+(wantBk?"브크":"시험 과목")+" 차례예요"+(rec&&(rec.g.bk?!wantBk:wantBk)?"(시간 안에 들어가는 게 없어서 다른 과목을 추천해요)":"")+".":""));
   }
+  function pullStart(id,est){
+    var n=studyNow(), nowMin=n.getHours()*60+n.getMinutes()+180;
+    var last=S.plans.filter(function(p){return p.date===today&&p.id!==id&&!p.done}).reduce(function(a,p){var e=clock2min(p.end);return isNaN(e)?a:Math.max(a,e)},0);
+    var st=Math.max(last,Math.ceil(nowMin/5)*5);
+    return {start:pad(Math.floor(st/60))+":"+pad(st%60),end:pad(Math.floor((st+est)/60))+":"+pad((st+est)%60)};
+  }
+  /* 당겨오기 저장: 저장(화면 반영)에 성공했을 때만 ok(차례 넘김·토스트). GitHub 저장 실패는 gh-store가 배지·재시도로 처리 */
+  function pullSave(key,fn,ok){
+    if(!S.db){toast("저장소에 연결되지 않았어요. 설정에서 저장소 연결을 확인해 주세요");return}
+    if(busy[key])return;busy[key]=1;
+    Promise.resolve().then(fn).then(function(){delete busy[key];ok()},function(){delete busy[key];toast("저장하지 못했어요. 잠시 후 다시 해 주세요")});
+  }
+  function setLast(v){try{localStorage.setItem("sp-lastpull",v)}catch(e){}}
   function pullItem(col,id,bk){
     var it=findItem(col,id);if(!it)return;
-    if(col==="todos"){
-      var pv=lastPull(), fd={date:it.date};
-      try{localStorage.setItem("sp-lastpull",bk?"bk":"exam")}catch(e){}
-      guard("pl/"+id,function(){return S.db.doc("todos/"+id).update({date:today,pulled:(it.pulled||0)+1})}).then(function(){
-        toast("오늘 체크리스트로 가져왔어요","되돌리기",function(){try{localStorage.setItem("sp-lastpull",pv)}catch(e){}guard("pl/"+id,function(){return S.db.doc("todos/"+id).update(fd)})});
+    var prev=lastPull(), turn=bk?"bk":"exam";
+    if(col==="backlog"){
+      var est0=it.est>0?it.est:30, tm=pullStart(id,est0), nid="pb"+id, back={};
+      for(var k in it)if(k!=="id"&&k!=="_note")back[k]=it[k];
+      back.note=it._note||"짝수번: 시간 있을 때 (사용자 11/29)";
+      var doc={title:it.title,subject:it.subject||"geometry",topic:it.topic||"",cat:it.cat||"수시",done:false,track:true,est:est0,trk:it.trk||"기하",gen:"pull",date:today,start:tm.start,end:tm.end,pulled:1};
+      var had=findItem("plans",nid);   /* 전에 중간에 끊겨 이미 만들어져 있으면 새로 만들지 않음 */
+      if(had&&had.done){
+        pullSave("pl/"+id,function(){return S.db.doc("backlog/"+id).delete()},function(){toast("이미 끝낸 항목이라 보관함에서만 지웠어요")});
+        return;
+      }
+      var hadFrom=had?{date:had.date,start:had.start,end:had.end||"",pulled:had.pulled||0}:null;
+      pullSave("pl/"+id,function(){return (had?S.db.doc("plans/"+nid).update({date:today,start:tm.start,end:tm.end,pulled:(had.pulled||0)+1}):S.db.doc("plans/"+nid).set(doc)).then(function(){return S.db.doc("backlog/"+id).delete()})},function(){
+        setLast(turn);
+        toast("보관함에서 오늘 "+showT(tm.start)+"에 가져왔어요","되돌리기",function(){
+          pullSave("pl/"+id,function(){return S.db.doc("backlog/"+id).set(back).then(function(){return hadFrom?S.db.doc("plans/"+nid).update(hadFrom):S.db.doc("plans/"+nid).delete()})},function(){setLast(prev);toast("되돌렸어요")})});
       });
       return;
     }
-    var n=studyNow(), nowMin=n.getHours()*60+n.getMinutes()+180;
-    var last=S.plans.filter(function(p){return p.date===today&&p.id!==id}).reduce(function(a,p){var e=clock2min(p.end);return isNaN(e)?a:Math.max(a,e)},0);
-    var st=Math.max(last,Math.ceil(nowMin/5)*5), est=it.est>0?it.est:30;
-    var from={date:it.date,start:it.start,end:it.end||""};
-    var to={date:today,start:pad(Math.floor(st/60))+":"+pad(st%60),end:pad(Math.floor((st+est)/60))+":"+pad((st+est)%60),pulled:(it.pulled||0)+1};
-    var prev=lastPull();
-    try{localStorage.setItem("sp-lastpull",bk?"bk":"exam")}catch(e){}
-    guard("pl/"+id,function(){return S.db.doc("plans/"+id).update(to)}).then(function(){
-      toast("오늘 "+to.start+"에 가져왔어요","되돌리기",function(){try{localStorage.setItem("sp-lastpull",prev)}catch(e){}guard("pl/"+id,function(){return S.db.doc("plans/"+id).update(from)})});
+    if(col==="todos"){
+      var fd={date:it.date,pulled:it.pulled||0};
+      pullSave("pl/"+id,function(){return S.db.doc("todos/"+id).update({date:today,pulled:(it.pulled||0)+1})},function(){
+        setLast(turn);
+        toast("오늘 체크리스트로 가져왔어요","되돌리기",function(){pullSave("pl/"+id,function(){return S.db.doc("todos/"+id).update(fd)},function(){setLast(prev);toast("되돌렸어요")})});
+      });
+      return;
+    }
+    var est=it.est>0?it.est:30, t2=pullStart(id,est);
+    var from={date:it.date,start:it.start,end:it.end||"",pulled:it.pulled||0};
+    var to={date:today,start:t2.start,end:t2.end,pulled:(it.pulled||0)+1};
+    pullSave("pl/"+id,function(){return S.db.doc("plans/"+id).update(to)},function(){
+      setLast(turn);
+      toast("오늘 "+showT(to.start)+"에 가져왔어요","되돌리기",function(){pullSave("pl/"+id,function(){return S.db.doc("plans/"+id).update(from)},function(){setLast(prev);toast("되돌렸어요")})});
     });
+  }
+  /* 오늘 화면 맨 위: 기말 D-day + 오늘의 한마디(날짜마다 고정) */
+  function renderDday(){
+    var el=$("#dday");if(!el)return;
+    if(S.sel!==today||today>"2026-12-18"){el.hidden=true;return}
+    var t=parse(today), nx=EXAMS.filter(function(x){return x[0]>=today})[0], first=parse(EXAMS[0][0]);
+    var dd=Math.round((first-t)/864e5), pool=window.CHEERS_PUSH||[];
+    var h=0;for(var i=0;i<today.length;i++)h=(h*31+today.charCodeAt(i))%9973;
+    var msg=pool.length?pool[h%pool.length]:"";
+    var md=function(k){var p=parse(k);return (p.getMonth()+1)+"/"+p.getDate()};
+    var later=EXAMS.filter(function(x){return x[0]>today})[0];
+    var head=dd>0?"기말까지 <b>D-"+dd+"</b>":nx&&nx[0]===today?"<b>오늘 시험 "+esc(nx[1])+"</b>"+(later?" · 다음 "+md(later[0])+" "+esc(later[1]):" · 마지막 시험"):nx?"<b>시험 주간</b> · 다음 시험 "+md(nx[0])+" "+esc(nx[1]):"";
+    el.innerHTML=head+(msg?" · "+esc(msg):"");el.hidden=!head;
   }
 
 
@@ -899,10 +1003,15 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
   function cheer(it){
     try{
       var left=S.plans.concat(S.todos).filter(function(x){return x.date===it.date&&x.id!==it.id&&!x.done&&x.est>0}).length;
-      var pool=(left===0&&window.CHEERS_DAY&&window.CHEERS_DAY.length)?window.CHEERS_DAY:window.CHEERS;
+      var sp=null;
+      if(today<="2026-12-18"){
+        (window.CHEERS_SUBJ||[]).forEach(function(c){if(!sp&&c.re.test((it.trk||"")+"|"+(it.title||"")))sp=c.list});
+        if(!sp&&Math.random()<0.3)sp=window.CHEERS_EXAM;
+      }
+      var pool=(left===0&&window.CHEERS_DAY&&window.CHEERS_DAY.length)?window.CHEERS_DAY:(sp&&sp.length&&Math.random()<0.35)?sp:window.CHEERS;
       if(!pool||!pool.length)return;
-      var i;do{i=Math.floor(Math.random()*pool.length)}while(pool.length>1&&i===lastCheer&&pool===window.CHEERS);
-      if(pool===window.CHEERS)lastCheer=i;
+      var i,prevMsg=lastCheer;do{i=Math.floor(Math.random()*pool.length)}while(pool.length>1&&pool[i]===prevMsg);
+      if(pool!==window.CHEERS_DAY)lastCheer=pool[i];
       toast(pool[i]);
     }catch(e){}
   }
@@ -1539,6 +1648,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     else if(a==="tab"){S.view=el.dataset.view;try{localStorage.setItem("sp-view",S.view)}catch(x){}}
     else if(a==="toggle"){toggle(el.dataset.col,el.dataset.id);return}
     else if(a==="postpone"){postpone(el.dataset.col,el.dataset.id);return}
+    else if(a==="pull-min"){try{localStorage.setItem("sp-pullmin",el.dataset.min)}catch(x){}pullArm=null;renderPull();return}
     else if(a==="pull"){
       /* 잘못 눌림 방지: 한 번 누르면 확인 상태, 3초 안에 같은 버튼을 한 번 더 눌러야 가져옴. 가져온 뒤 2초는 다른 당겨오기 막음 */
       if(Date.now()<(pullLock||0))return;
