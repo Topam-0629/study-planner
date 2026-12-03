@@ -296,7 +296,7 @@ function viewInfo() {
   · 애플펜슬은 그냥 쓰면 돼요. 손가락으로는 스크롤되고, 아래 도구의 <b>손가락</b>을 켜면 손가락으로도 써져요.<br>
   · 지우개는 닿은 획을 통째로 지워요. 되돌리기, 비우기(이 문제 필기 모두 지우기).<br>
   · 컴퓨터에서는 마우스로 끌면 써져요.<br>
-  · <b>단어</b> 펜으로 모르는 단어 위를 그으면 그 지문에서의 뜻과 함께 단어장에 들어가요. 여러 단어를 한 번에 그으면 숙어로 들어가요.</div>
+  · <b>단어</b> 펜으로 모르는 단어 위를 그어 표시해 두면, 채점할 때 그 지문에서의 뜻이 나오고 단어장에 들어가요(TIP 쪽은 '표시한 단어 보기'). 여러 단어를 한 번에 그으면 숙어로 들어가요.</div>
   <div class="sum"><b>기록 저장</b><br>
   · 채점과 필기는 이 기기에 저장되고, 비공개 GitHub 저장소에도 올라가서 폰·아이패드끼리 이어서 볼 수 있어요. 맥은 꺼져 있어도 돼요.<br>
   · 오른쪽 위에 "인터넷 안 됨"이 뜨면 이 기기에만 저장된 상태예요. 인터넷이 되면 자동으로 올라가요.<br>
@@ -338,6 +338,7 @@ function viewProblem(ctx, i) {
   h += `<div class="answers" id="answers">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}">${CIRC[n]}</button>`).join('')}</div>
     <div class="result" id="result"></div>
     <div class="row" id="actions"></div>
+    <div id="wordsBox"></div>
     <div id="explBox"></div>
     <div id="daySum"></div>
     <div class="bottomnav">
@@ -363,6 +364,7 @@ function viewTip(ctx, i, id, h) {
   const pages = files.map(f => +f.match(/_(\d{3})\.png$/)[1]);
   h += `</div><div class="meta"><b>${pad2(t)} ${esc(D.types[t - 1])} · 유형 TIP</b> · 유형 공략법, 필수 암기 어휘와 표현, 대표 예제 · 책 ${pages[0]}~${pages[pages.length - 1]}쪽</div>`;
   h += `<div class="sheet" id="sheet">${files.map(f => imgTag(f)).join('')}</div>`;
+  h += `<div id="wordsBox" style="margin-top:12px"></div>`;
   const nx = ids[i];
   h += `<div class="bottomnav">
       ${i > 1 ? `<a class="btn" href="${ctx.base}/${i - 1}">‹ 이전</a>` : `<span class="btn" style="visibility:hidden">‹</span>`}
@@ -374,6 +376,7 @@ function viewTip(ctx, i, id, h) {
   showToolbar();
   if (ink) ink.destroy();
   ink = new Ink($('#sheet'), id);
+  paintPending(id);
   if (ctx.day) $('#dayDoneBtn').onclick = () => { const v = !dayDone(ctx.day.day); setDayDone(ctx.day.day, v); const b = $('#dayDoneBtn'); b.classList.toggle('on', v); b.textContent = v ? '완료됨' : '일차 완료 표시'; };
   prefetch(ids.flatMap(x => isTip(x) ? (D.tips[x.slice(4)] || []) : [...D.P[x].passage, ...D.P[x].imgs, ...(D.expl[x] || [])]));
 }
@@ -383,6 +386,7 @@ function choose(id, n, ctx, i) {
   items[id] = it ? { ...it, ans: n, ts: Date.now() } : { first: n, ans: n, ts: Date.now() };
   saveItemsLocal(); queuePush('items', id);
   paintAnswer(id, ctx, i, true);
+  revealWords(id);
   // 칩 색 갱신
   const chip = document.querySelectorAll('.chips a')[i - 1]; if (chip) chip.className = status(id) + ' cur';
 }
@@ -394,7 +398,7 @@ function paintAnswer(id, ctx, i, justNow) {
   res.className = 'result'; res.innerHTML = ''; act.innerHTML = '';
   if (!it || it.ans == null) {
     if (it && it.first != null) res.innerHTML = `<span class="first">첫 시도: ${CIRC[it.first]}${k ? (it.first === k ? ' (정답)' : ' (오답)') : ''} · 다시 푸는 중</span>`;
-    renderExpl(id, false);
+    renderExpl(id, false); paintPending(id);
     return;
   }
   const a = it.ans;
@@ -413,6 +417,7 @@ function paintAnswer(id, ctx, i, justNow) {
   $('#retryBtn').onclick = () => { items[id] = { ...items[id], ans: null, ts: Date.now() }; saveItemsLocal(); queuePush('items', id); paintAnswer(id, ctx, i); };
   $('#explBtn').onclick = () => { const open = !$('#explBox').dataset.open; renderExpl(id, open); if (open) $('#explBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   renderExpl(id, false);
+  if (graded(id)) paintWords(id); else paintPending(id);
   // 일차 끝 요약
   if (ctx.day) {
     const s = stats(ctx.ids);
@@ -499,9 +504,39 @@ async function markWords(sheet, stroke, id) {
   const toks = hits.map(i => norm(data.w[i][0])).filter(Boolean);
   if (!toks.length) { toast('단어를 못 찾았어요. 단어 위를 가로로 그어 주세요'); return; }
   const lineNo = data.w[hits[0]][5], line = data.w.filter(w => w[5] === lineNo).map(w => w[0]).join(' ');
-  const es = lookup(f, toks), added = vocabAdd(es, id, line);
-  toast(added.map(a => `<b>${esc(a.base)}</b> ${esc(a.ko || '(뜻 없음 — 단어장에서 적기)')}${a.again ? ' <span class="muted">· 이미 있음</span>' : ''}`).join('<br>'),
-    () => { for (const a of added) if (!a.again) items['v:' + a.base.toLowerCase()] = { del: true, ts: Date.now() }; saveItemsLocal(); queuePush('items'); });
+  const es = lookup(f, toks), sk = stroke.p[0] + ',' + stroke.p[1];
+  const P = items['p:' + id] || { L: [] }, L = (P.L || []).slice();
+  for (const e of es) if (!L.some(x => x.base === e.base)) L.push({ base: e.base, w: e.w, ko: e.ko, line, k: sk });
+  items['p:' + id] = { L, ts: Date.now() }; saveItemsLocal(); queuePush('items');
+  if (graded(id)) { revealWords(id); return; }      // 이미 채점한 문제면 바로 알려 줌
+  toast(`단어 표시함 · ${isTip(id) ? "아래 '표시한 단어 보기'를 누르면" : '채점하면'} 뜻이 나와요`);
+  paintPending(id);
+}
+const graded = id => !isTip(id) && items[id] && items[id].ans != null;
+function pendingOf(id) { const P = items['p:' + id]; return (P && P.L) || []; }
+function prunePending(id, strokes) {   // 지운 단어 펜 자국의 단어는 표시에서도 뺌
+  const P = items['p:' + id]; if (!P || !P.L || !P.L.length) return;
+  const keep = new Set(strokes.filter(s => s.t === 'word').map(s => s.p[0] + ',' + s.p[1]));
+  const L = P.L.filter(x => keep.has(x.k)); if (L.length === P.L.length) return;
+  items['p:' + id] = { L, ts: Date.now() }; saveItemsLocal(); queuePush('items'); paintPending(id);
+}
+function revealWords(id) {             // 표시한 단어 → 뜻 공개 + 단어장 저장
+  const L = pendingOf(id);
+  for (const x of L) vocabAdd([x], id, x.line);
+  if (L.length) { items['p:' + id] = { L: [], ts: Date.now() }; saveItemsLocal(); queuePush('items'); }
+  paintWords(id);
+}
+function paintPending(id) {
+  const box = $('#wordsBox'); if (!box) return; const n = pendingOf(id).length;
+  if (isTip(id)) { box.innerHTML = n ? `<button class="btn" id="revealBtn">표시한 단어 보기 (${n})</button>` : ''; if (n) $('#revealBtn').onclick = () => revealWords(id); paintWords(id, true); return; }
+  box.innerHTML = n ? `<div class="muted small" style="margin:6px 4px">표시한 단어 ${n}개 · 채점하면 뜻이 나와요</div>` : '';
+}
+function paintWords(id, keepBtn) {     // 이 문제에서 저장한 단어와 뜻
+  const box = $('#wordsBox'); if (!box) return;
+  const L = vocabList().filter(v => v.src === id);
+  const html = L.length ? `<div class="words"><div class="muted small">표시한 단어</div>${L.map(v => `<div class="wr"><b>${esc(v.base)}</b><span>${v.ko ? esc(v.ko) : '<span class="muted">뜻 없음 · 단어장에서 적기</span>'}</span></div>`).join('')}</div>` : '';
+  if (keepBtn) { const b = $('#revealBtn'); box.innerHTML = (b ? b.outerHTML : '') + html; if (b) $('#revealBtn').onclick = () => revealWords(id); }
+  else box.innerHTML = html;
 }
 function viewVocab() {
   setHeader('단어장', '#/'); hideToolbar();
@@ -514,7 +549,7 @@ function viewVocab() {
     h += `<div class="vrow ${v.ok ? 'ok' : ''}" data-k="${esc(v.k)}"><div class="vw">${esc(v.base)}</div>
       <div class="vk ${hide ? 'hid' : ''}">${v.ko ? esc(v.ko) : '<span class="muted">뜻 없음 · 눌러서 적기</span>'}</div>
       ${v.line ? `<div class="vl">${esc(v.line)}</div>` : ''}
-      <div class="va"><span class="muted small">${p ? `${pad2(p.type)}-${pad2(p.num)}${p.day ? ` · ${pad2(p.day)}일차` : ''}` : ''}</span>
+      <div class="va"><span class="muted small">${p ? `${pad2(p.type)}-${pad2(p.num)}${p.day ? ` · ${pad2(p.day)}일차` : ''}` : v.src && isTip(v.src) ? `유형 TIP ${v.src.slice(4)}` : ''}</span>
       <button class="pill sm ${v.ok ? 'on' : ''}" data-a="ok">${v.ok ? '외움' : '외움 표시'}</button><button class="pill sm" data-a="del">지우기</button></div></div>`;
   }
   app.innerHTML = h + '</div>';
@@ -612,7 +647,7 @@ class Ink {
   }
   clear() { if (!this.strokes.length) return; this.hist.push({ op: 'clear', removed: this.strokes }); this.strokes = []; this.redraw(); this.save(); }
   raf() { if (this._r) return; this._r = requestAnimationFrame(() => { this._r = 0; this.redraw(); }); }
-  save() { clearTimeout(this._st); this._dirty = true; this._st = setTimeout(() => this.flush(), 500); }
+  save() { if (!this.cur) prunePending(this.id, this.strokes); clearTimeout(this._st); this._dirty = true; this._st = setTimeout(() => this.flush(), 500); }
   flush() {
     if (!this._dirty) return; this._dirty = false; clearTimeout(this._st);
     const v = { s: this.strokes.map(({ t, c, w, p }) => ({ t, c, w, p })), ts: Date.now() };
