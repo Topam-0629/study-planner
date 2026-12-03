@@ -6,7 +6,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const pad2 = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const D = { P: {}, list: [], days: [], types: [], key: {}, expl: {}, meta: {}, dims: {}, tips: {} };
+const D = { stats: {}, P: {}, list: [], days: [], types: [], key: {}, expl: {}, meta: {}, dims: {}, tips: {} };
 const isTip = id => id.startsWith('tip-');
 let items = {};            // id -> {first, ans, ts}
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -364,7 +364,7 @@ function viewResult(ctx, at) {
   let h = `<div class="sum"><div class="big">${ok} / ${ids.length}</div><span class="muted">맞은 문제 · 걸린 시간 ${fmt(tot)}${ids.length ? ` · 문제당 평균 ${fmt(tot / ids.length)}` : ''}</span></div><div class="rlist">`;
   for (const x of ids) {
     const p = D.P[x], it = items[x], st = status(x), k = D.key[x];
-    h += `<a class="rrow ${st}" href="${ctx.base}/${ctx.ids.indexOf(x) + 1}"><b>${pad2(p.type)}-${pad2(p.num)}</b><span>${st === 'ok' ? '정답' : st === 'ng' ? '오답' : '채점 대기'}</span><span class="muted">고른 답 ${CIRC[it.first]}${st === 'ng' ? ` · 정답 ${CIRC[k]}` : ''}</span><span class="t">${fmt(it.sec || 0)}</span></a>`;
+    h += `<a class="rrow ${st}" href="${ctx.base}/${ctx.ids.indexOf(x) + 1}"><b>${pad2(p.type)}-${pad2(p.num)}</b><span>${st === 'ok' ? '정답' : st === 'ng' ? '오답' : '채점 대기'}</span><span class="muted">고른 답 ${CIRC[it.first]}${st === 'ng' ? ` · 정답 ${CIRC[k]}` : ''}</span><span class="t">${D.stats[x] ? `전국 ${rateText(x)} · ` : ''}${fmt(it.sec || 0)}</span></a>`;
   }
   h += '</div>';
   const W = vocabList().filter(v => ids.includes(v.src));
@@ -477,11 +477,27 @@ function paintAnswer(id, ctx, i, justNow) {
   $('#explBtn').onclick = () => { const open = !$('#explBox').dataset.open; renderExpl(id, open); if (open) $('#explBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   renderExpl(id, false);
   if (graded(id)) paintWords(id); else paintPending(id);
+  paintStat(id);
   // 일차 끝 요약
   if (false && ctx.day) {
     const s = stats(ctx.ids);
     if (s.done === s.n) $('#daySum').innerHTML = `<div class="banner ok" style="margin-top:12px">${pad2(ctx.day.day)}일차 끝! 첫 시도 ${scoreText(s)}${s.ng ? ` · 틀린 ${s.ng}문제는 '틀린 문제' 탭에 모여 있어요` : ''}</div>`;
   }
+}
+/* 전국 정답률(EBSi 역대 오답률 TOP15). 채점 뒤에만 보여 줌 */
+function rateText(id) {
+  const s = D.stats[id]; if (!s) return '';
+  return s.w != null ? `${(100 - s.w).toFixed(1)}%` : `${Math.round(100 - s.cut)}% 이상`;
+}
+function paintStat(id) {
+  let box = $('#statBox');
+  if (!box) { const r = $('#result'); if (!r) return; box = document.createElement('div'); box.id = 'statBox'; r.after(box); }
+  const s = D.stats[id], it = items[id];
+  if (!s || !graded(id)) { box.innerHTML = ''; return; }
+  const k = D.key[id];
+  if (s.w == null) { box.innerHTML = `<div class="stat"><div class="sh"><b>전국 정답률 ${Math.round(100 - s.cut)}% 이상</b><span class="muted small">그 시험 오답률 TOP15 밖(쉬운 편) · EBSi</span></div></div>`; return; }
+  box.innerHTML = `<div class="stat"><div class="sh"><b>전국 정답률 ${(100 - s.w).toFixed(1)}%</b><span class="muted small">오답률 ${s.w}% · 그 시험 오답률 ${s.r}위 · EBSi</span></div>
+    ${s.d.map((v, j) => `<div class="sr ${j + 1 === k ? 'key' : ''} ${it && j + 1 === it.first ? 'me' : ''}"><span>${CIRC[j + 1]}</span><i><b style="width:${v}%"></b></i><span>${v}%${j + 1 === k ? ' 정답' : ''}${it && j + 1 === it.first && j + 1 !== k ? ' 내 답' : ''}</span></div>`).join('')}</div>`;
 }
 function paintGrade(ctx) {
   const box = $('#gradeBox'); if (!box) return;
@@ -802,6 +818,7 @@ async function boot() {
   for (const p of D.list) D.P[p.id] = p;
   D.days = days.days || [];
   D.key = ans.key || {}; D.expl = ans.expl || {}; D.meta = ans.meta || {};
+  try { D.stats = (await getAsset('stats.json', { fresh: true }).then(r => r.json())).p || {}; } catch { D.stats = {}; }
   try { const tp = await getAsset('tips.json', { fresh: true }).then(r => r.json()); D.tips = tp.tips || {}; Object.assign(D.dims, tp.dims || {}); } catch { D.tips = {}; }
   route();
   loadWords().catch(() => { });
