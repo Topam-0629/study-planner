@@ -201,6 +201,8 @@ function scoreText(s) {
   const graded = s.ok + s.ng;
   return graded ? `${s.ok}/${graded}${s.pend ? ` <span class="muted small">+${s.pend}</span>` : ''}` : `<span class="muted">${s.done}/${s.n}</span>`;
 }
+const dayDone = n => !!(items['day-' + n] && items['day-' + n].done);
+function setDayDone(n, v) { items['day-' + n] = { done: v, ts: Date.now() }; saveItemsLocal(); queuePush('items'); }
 function dayLabel(d) {
   return d.ranges.map(([t, a, b]) => `${pad2(t)} ${D.types[t - 1]} ${pad2(a)}~${pad2(b)}번`).join(' · ');
 }
@@ -232,9 +234,9 @@ function viewHome() {
   h += `<div class="sum">전체 ${all.n}문제 중 <b>${all.done}</b>문제 풀었어요${all.ok + all.ng ? ` · 정답 <b>${all.ok}</b>/${all.ok + all.ng} (${Math.round(100 * all.ok / (all.ok + all.ng))}%)` : ''}<br><span class="muted small">점수는 첫 시도 기준이에요. 다시 풀어도 첫 답이 점수에 남아요.</span></div>`;
   h += '<div class="list">';
   for (const d of D.days) {
-    const s = stats(d.ids);
-    h += `<a class="card ${s.done === s.n ? 'done' : ''}" href="#/d/${d.day}/${firstUnsolved(d.ids)}">
-      <div class="h"><span class="d">${pad2(d.day)}일차</span><span class="sc">${scoreText(s)}</span></div>
+    const s = stats(d.ids), fin = dayDone(d.day) || s.done === s.n;
+    h += `<a class="card ${fin ? 'done' : ''}" href="#/d/${d.day}/${firstUnsolved(d.ids)}">
+      <div class="h"><span class="d">${pad2(d.day)}일차</span>${fin ? '<span class="tag">완료</span>' : `<span class="sc">${scoreText(s)}</span>`}</div>
       <div class="s">${esc(dayLabel(d))}<br>홀수번 ${d.ids.length}문제</div>${bar(s)}</a>`;
   }
   app.innerHTML = h + '</div>';
@@ -275,8 +277,8 @@ function viewInfo() {
   h += `<div class="sum"><b>정답표</b><br>${esc(m.summary || '정답표가 아직 없어요.')}`;
   if (m.uncertain && m.uncertain.length) h += `<br><br><b>확인이 더 필요한 문제</b><br>${m.uncertain.map(esc).join('<br>')}`;
   h += `</div><div class="sum"><b>필기</b><br>
-  · 애플펜슬은 그냥 쓰면 돼요. 손가락으로는 스크롤되고, 아래 도구의 <b>☝︎ 손가락</b>을 켜면 손가락으로도 써져요.<br>
-  · 지우개는 닿은 획을 통째로 지워요. ↶ 되돌리기, 🗑 이 문제 필기 모두 지우기.<br>
+  · 애플펜슬은 그냥 쓰면 돼요. 손가락으로는 스크롤되고, 아래 도구의 <b>손가락</b>을 켜면 손가락으로도 써져요.<br>
+  · 지우개는 닿은 획을 통째로 지워요. 되돌리기, 비우기(이 문제 필기 모두 지우기).<br>
   · 컴퓨터에서는 마우스로 끌면 써져요.</div>
   <div class="sum"><b>기록 저장</b><br>
   · 채점과 필기는 이 기기에 저장되고, 비공개 GitHub 저장소에도 올라가서 폰·아이패드끼리 이어서 볼 수 있어요. 맥은 꺼져 있어도 돼요.<br>
@@ -308,7 +310,7 @@ function viewProblem(ctx, i) {
   const ids = ctx.ids; i = Math.min(Math.max(1, i), ids.length);
   const id = ids[i - 1], p = D.P[id];
   setHeader(ctx.title, ctx.back);
-  let h = `<div class="pv-nav"><span class="where">${i} / ${ids.length}</span><span class="muted small">· 첫 시도 ${scoreText(stats(ids))}</span></div><div class="chips">`;
+  let h = `<div class="pv-nav"><span class="where">${i} / ${ids.length}</span><span class="muted small">첫 시도 ${scoreText(stats(ids))}</span>${ctx.day ? `<button class="pill ${dayDone(ctx.day.day) ? 'on' : ''}" id="dayDoneBtn">${dayDone(ctx.day.day) ? '완료됨' : '일차 완료 표시'}</button>` : ''}</div><div class="chips">`;
   ids.forEach((x, j) => { const q = D.P[x]; h += `<a href="${ctx.base}/${j + 1}" class="${status(x)} ${j + 1 === i ? 'cur' : ''}">${ctx.day && ctx.day.ranges.length === 1 ? pad2(q.num) : `${pad2(q.type)}-${pad2(q.num)}`}</a>`; });
   h += `</div><div class="meta"><b>${pad2(p.type)} ${esc(p.typeName)} · ${pad2(p.num)}번</b> · ${esc(p.src)} · 책 ${p.page}쪽${p.day ? ` · ${pad2(p.day)}일차` : ''}</div>`;
   h += `<div class="sheet" id="sheet">`;
@@ -329,6 +331,7 @@ function viewProblem(ctx, i) {
   showToolbar();
   if (ink) ink.destroy();
   ink = new Ink($('#sheet'), id);
+  if (ctx.day) $('#dayDoneBtn').onclick = () => { const v = !dayDone(ctx.day.day); setDayDone(ctx.day.day, v); const b = $('#dayDoneBtn'); b.classList.toggle('on', v); b.textContent = v ? '완료됨' : '일차 완료 표시'; };
   $('#answers').onclick = e => { const b = e.target.closest('button'); if (b) choose(id, +b.dataset.n, ctx, i); };
   paintAnswer(id, ctx, i);
   // 다음 문제 이미지 미리 받기
@@ -362,10 +365,10 @@ function paintAnswer(id, ctx, i, justNow) {
     res.className = 'result pend'; res.textContent = `${CIRC[a]} 기록됨 · 정답표가 아직 없어 채점은 나중에 돼요`;
   } else if (a === k) {
     btns[a - 1].className = 'ok';
-    res.className = 'result ok'; res.textContent = `⭕ 정답! ${CIRC[k]}`;
+    res.className = 'result ok'; res.textContent = `정답 ${CIRC[k]}`;
   } else {
     btns[a - 1].className = 'ng'; btns[k - 1].className = 'key';
-    res.className = 'result ng'; res.textContent = `❌ 오답 — 고른 답 ${CIRC[a]}, 정답 ${CIRC[k]}`;
+    res.className = 'result ng'; res.textContent = `오답 · 고른 답 ${CIRC[a]} · 정답 ${CIRC[k]}`;
   }
   if (it.first !== a) res.innerHTML += ` <span class="first">(첫 시도 ${CIRC[it.first]})</span>`;
   act.innerHTML = `<button class="btn" id="explBtn">해설 보기</button><button class="btn" id="retryBtn">다시 풀기</button>`;
@@ -557,7 +560,7 @@ async function boot() {
 }
 function viewSetup(msg) {
   setHeader('처음 설정', null); hideToolbar();
-  app.innerHTML = `<div class="sum">${msg ? `<p style="color:var(--ng)"><b>${esc(msg)}</b></p>` : ''}
+  app.innerHTML = `<div class="sum">${msg ? `<p style="color:var(--bad)"><b>${esc(msg)}</b></p>` : ''}
   <p>문제와 기록은 <b>계획 앱 비공개 저장소(study-planner-data)의 mt 폴더</b>에 있어서, 들어갈 수 있는 GitHub 토큰이 필요해요. 토큰은 이 기기 브라우저에만 저장돼요.</p>
   <p><b>가장 쉬운 방법</b> — 공부 계획 앱 토큰에 이 저장소를 추가하기(한 번만):</p>
   <ol style="line-height:1.7;padding-left:20px">
@@ -566,7 +569,7 @@ function viewSetup(msg) {
    <li><b>Update</b> 누르고 이 페이지를 새로고침</li>
   </ol>
   <p class="muted small">계획 앱을 이 기기에서 쓰고 있으면 그 토큰을 자동으로 같이 써요. 다른 토큰을 쓰려면 아래에 붙여 넣으세요.</p>
-  <input id="tokIn" type="password" placeholder="github_pat_…" autocomplete="off" style="width:100%;height:44px;border-radius:10px;border:1px solid var(--line);padding:0 12px;font-size:16px">
+  <input id="tokIn" type="password" placeholder="github_pat_…" autocomplete="off" class="inp">
   <div class="row"><button class="btn primary" id="tokSave">저장하고 열기</button><button class="btn" onclick="location.reload()">새로고침</button></div></div>`;
   $('#tokSave').onclick = () => { const v = $('#tokIn').value.trim(); if (v) { localStorage.setItem('mt-gh-token', v); location.reload(); } };
 }
