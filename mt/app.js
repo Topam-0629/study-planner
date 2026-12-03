@@ -395,10 +395,10 @@ function renderExpl(id, open) {
 /* ---------- 단어 펜 → 단어장 ----------
    words.json: 이미지마다 OCR 단어 위치 [글자, x, y, w, h, 줄], vocab.json: 이미지마다 그 지문에서의 뜻 [{w, base, ko}]
    단어장은 items에 'v:'+기본형 으로 저장(채점 기록과 같이 GitHub에 올라감) */
-let WD = null, VC = null, VG = null;
+let WD = null, VC = null;
 function loadWords() {
   if (!loadWords.p) loadWords.p = Promise.all(['words.json', 'vocab.json'].map(f => getAsset(f, { fresh: true }).then(r => r.json())))
-    .then(([w, v]) => { WD = w; VC = v; VG = {}; for (const L of Object.values(v)) for (const e of L) { VG[e.w] = VG[e.w] || e; VG[e.base.toLowerCase()] = VG[e.base.toLowerCase()] || e; } })
+    .then(([w, v]) => { WD = w; VC = v; refreshVocab(); })
     .catch(e => { loadWords.p = null; throw e; });
   return loadWords.p;
 }
@@ -413,7 +413,7 @@ function lookup(img, toks) {
     for (const e of L) { const ws = e.w.split(' '); if (ws.length < 2) continue; let k = 0; for (const t of toks) if (t === ws[k]) k++; if (k === ws.length && (!best || ws.length > best.w.split(' ').length)) best = e; }
     if (best) return [best];
   }
-  for (const t of toks) { if (toks.length > 1 && STOP.has(t)) continue; const e = M[t] || (VG && VG[t]); out.push(e || { w: t, base: t, ko: '' }); }
+  for (const t of toks) { if (toks.length > 1 && STOP.has(t)) continue; const e = M[t]; out.push(e || { w: t, base: t, ko: '' }); }   // 다른 지문의 뜻은 절대 빌려 오지 않음(문맥이 다름)
   return out;
 }
 function vocabAdd(es, src, line) {
@@ -424,6 +424,16 @@ function vocabAdd(es, src, line) {
     items[k] = { base: e.base, w: e.w, ko: e.ko, src, line, ts: Date.now() }; added.push(items[k]);
   }
   saveItemsLocal(); queuePush('items'); return added;
+}
+function refreshVocab() {   // 단어장의 자동 뜻을 최신 뜻 자료로 맞춤(직접 적은 뜻은 그대로)
+  if (!VC) return; let ch = false;
+  for (const [k, v] of Object.entries(items)) {
+    if (!k.startsWith('v:') || v.del || v.man || !v.src || !D.P[v.src]) continue;
+    const p = D.P[v.src]; let e = null;
+    for (const f of [...p.passage, ...p.imgs]) { e = (VC[f] || []).find(x => x.w === v.w); if (e) break; }
+    if (e && e.ko && e.ko !== v.ko) { items[k] = { ...v, ko: e.ko, add: v.add || v.ts, ts: Date.now() }; ch = true; }
+  }
+  if (ch) { saveItemsLocal(); queuePush('items'); }
 }
 function vocabList() { return Object.entries(items).filter(([k, v]) => k.startsWith('v:') && !v.del).map(([k, v]) => ({ k, ...v })).sort((a, b) => (b.add || b.ts) - (a.add || a.ts)); }
 function toast(html, undo) {
@@ -478,7 +488,7 @@ function viewVocab() {
     if (b && b.dataset.a === 'ok') { items[k] = { ...v, ok: !v.ok, add: v.add || v.ts, ts: Date.now() }; saveItemsLocal(); queuePush('items'); viewVocab(); return; }
     if (e.target.closest('.vk')) {
       const vk = e.target.closest('.vk'); if (vk.classList.contains('hid')) { vk.classList.remove('hid'); return; }
-      const m = prompt(`'${v.base}' 뜻`, v.ko || ''); if (m != null) { items[k] = { ...v, ko: m.trim(), add: v.add || v.ts, ts: Date.now() }; saveItemsLocal(); queuePush('items'); viewVocab(); }
+      const m = prompt(`'${v.base}' 뜻`, v.ko || ''); if (m != null) { items[k] = { ...v, ko: m.trim(), man: 1, add: v.add || v.ts, ts: Date.now() }; saveItemsLocal(); queuePush('items'); viewVocab(); }
     }
   };
 }
