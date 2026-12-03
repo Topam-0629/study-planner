@@ -1,0 +1,99 @@
+:root{
+  --bg:#f4f5f7; --card:#fff; --line:#e3e5e8; --ink:#1d2129; --muted:#6b7280;
+  --blue:#1f6feb; --ok:#1a7f37; --okbg:#dafbe1; --ng:#cf222e; --ngbg:#ffebe9; --amber:#9a6700; --amberbg:#fff8c5;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;
+  -webkit-text-size-adjust:100%}
+a{color:var(--blue);text-decoration:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.muted{color:var(--muted)} .pad{padding:16px} .small{font-size:13px}
+header#top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:8px;
+  padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:#fffd;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#backBtn{font-size:28px;line-height:20px;padding:0 8px 4px 0}
+#sync{font-size:12px;color:var(--muted);white-space:nowrap}
+#sync.bad{color:var(--ng)}
+main{max-width:820px;margin:0 auto;padding:12px 12px 120px}
+
+/* 홈 */
+.tabs{display:flex;gap:6px;margin:4px 0 12px;flex-wrap:wrap}
+.tabs a{padding:7px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);color:var(--ink);font-size:14px}
+.tabs a.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.banner{background:var(--amberbg);color:var(--amber);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:12px;line-height:1.5}
+.banner.ok{background:var(--okbg);color:var(--ok)}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px}
+.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--ink)}
+.card .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card .d{font-weight:700;font-size:16px}
+.card .s{font-size:13px;color:var(--muted);margin-top:4px;line-height:1.45}
+.card .sc{font-size:14px;font-weight:600}
+.bar{height:5px;background:#eceef1;border-radius:3px;margin-top:8px;overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.bar .ok{background:#2da44e} .bar .ng{background:#e5534b} .bar .pend{background:#c9a227}
+.card.done{border-color:#b7e4c2}
+.sum{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:12px;font-size:14px;line-height:1.6}
+h2.sec{font-size:15px;margin:18px 2px 8px;color:var(--muted);font-weight:600}
+
+/* 문제 화면 */
+.pv-nav{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.pv-nav .where{font-weight:700}
+.chips{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px}
+.chips a{min-width:36px;height:32px;padding:0 6px;display:flex;align-items:center;justify-content:center;border-radius:9px;
+  background:#fff;border:1px solid var(--line);color:var(--ink);font-size:13px;font-variant-numeric:tabular-nums}
+.chips a.cur{outline:2px solid var(--ink);outline-offset:1px}
+.chips a.ok{background:var(--okbg);border-color:#9be9a8;color:var(--ok)}
+.chips a.ng{background:var(--ngbg);border-color:#ffb3ad;color:var(--ng)}
+.chips a.pend{background:var(--amberbg);border-color:#eedc82}
+.meta{font-size:13px;color:var(--muted);margin:0 2px 8px;line-height:1.5}
+.meta b{color:var(--ink)}
+.sheet{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.sheet img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+.sheet img+img{border-top:1px dashed #e6e8eb}
+.sheet img.psg-end{border-bottom:3px solid #d0d7de}
+.sheet canvas{position:absolute;left:0;top:0;touch-action:pan-x pan-y pinch-zoom}
+.sheet.finger canvas{touch-action:none}
+.setlabel{font-size:12px;color:var(--muted);padding:6px 10px;background:#f6f8fa;border-bottom:1px solid var(--line)}
+.answers{display:flex;gap:8px;margin:14px 0 8px}
+.answers button{flex:1;height:54px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font-size:24px}
+.answers button:active{transform:scale(.97)}
+.answers button.pick{background:var(--ink);color:#fff;border-color:var(--ink)}
+.answers button.ok{background:#2da44e;color:#fff;border-color:#2da44e}
+.answers button.ng{background:#e5534b;color:#fff;border-color:#e5534b}
+.answers button.key{border:3px solid #2da44e;color:var(--ok)}
+.result{min-height:28px;font-size:16px;font-weight:700;margin:2px 2px 8px}
+.result.ok{color:var(--ok)} .result.ng{color:var(--ng)} .result.pend{color:var(--amber);font-weight:500;font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.btn{padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:15px}
+.btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+.btn[disabled]{opacity:.45}
+.expl{margin-top:10px;background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.expl img{display:block;width:100%}
+.expl .none{padding:14px;color:var(--muted);font-size:14px;line-height:1.5}
+.bottomnav{display:flex;justify-content:space-between;gap:8px;margin-top:16px}
+.bottomnav .btn{flex:1;text-align:center}
+.first{font-size:12px;color:var(--muted);margin-left:2px}
+
+/* 필기 도구 */
+#toolbar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(10px,env(safe-area-inset-bottom));z-index:30;
+  display:flex;align-items:center;gap:4px;background:#fff;border:1px solid var(--line);border-radius:16px;
+  box-shadow:0 4px 18px #0002;padding:5px 6px;max-width:calc(100vw - 16px);overflow-x:auto}
+#toolbar button{border:0;background:none;min-width:40px;height:40px;border-radius:11px;font-size:18px;display:flex;align-items:center;justify-content:center}
+#toolbar button.on{background:#e8eefc}
+#toolbar .tb-toggle{font-size:14px;padding:0 10px;white-space:nowrap}
+#toolbar .tb-toggle.on{background:var(--blue);color:#fff}
+#toolbar i{display:block;width:18px;height:18px;border-radius:50%}
+#toolbar i.hl{background:#ffe066;border-radius:4px;width:22px;height:12px}
+.tb-sep{width:1px;height:26px;background:var(--line);margin:0 2px}
+table.keytbl{border-collapse:collapse;background:#fff;font-size:13px;width:100%}
+table.keytbl td,table.keytbl th{border:1px solid var(--line);padding:4px 6px;text-align:center}
+#toolbar[hidden],[hidden]{display:none!important}
+@media (max-width:430px){
+  #toolbar{gap:1px;padding:4px}
+  #toolbar button{min-width:34px;height:38px;font-size:16px}
+  #toolbar .tb-toggle{padding:0 6px;font-size:13px}
+  .answers button{height:50px;font-size:22px}
+}

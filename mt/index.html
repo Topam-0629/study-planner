@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="홀수 채점">
+<title>마더텅 홀수 채점</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <a id="backBtn" href="#/" hidden>‹</a>
+  <h1 id="title">마더텅 고2 영어 독해 · 홀수번</h1>
+  <span id="sync" title="맥에 저장 상태"></span>
+</header>
+<main id="app"><p class="muted pad">불러오는 중…</p></main>
+<div id="toolbar" hidden>
+  <button data-tool="finger" class="tb-toggle" title="손가락으로 쓰기">☝︎ 손가락</button>
+  <span class="tb-sep"></span>
+  <button data-tool="pen" data-color="#111" class="tb-pen on" title="검정 펜"><i style="background:#111"></i></button>
+  <button data-tool="pen" data-color="#d1242f" class="tb-pen" title="빨강 펜"><i style="background:#d1242f"></i></button>
+  <button data-tool="pen" data-color="#1f6feb" class="tb-pen" title="파랑 펜"><i style="background:#1f6feb"></i></button>
+  <button data-tool="hl" class="tb-pen" title="형광펜"><i class="hl"></i></button>
+  <button data-tool="eraser" class="tb-pen" title="지우개(획 지우기)">⌫</button>
+  <span class="tb-sep"></span>
+  <button data-act="undo" title="되돌리기">↶</button>
+  <button data-act="clear" title="필기 모두 지우기">🗑</button>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
