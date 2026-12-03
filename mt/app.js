@@ -216,7 +216,7 @@ function setHeader(title, back) {   // 계획 앱 안(/study-planner/mt/)에서�
 }
 function tabs(on) {
   const w = D.list.filter(p => status(p.id) === 'ng').length;
-  const t = [['#/', '일차별', 'day'], ['#/types', '유형별', 'type'], ['#/wrong', `틀린 문제 ${w}`, 'wrong'], ['#/info', '정답표·도움말', 'info']];
+  const t = [['#/', '일차별', 'day'], ['#/types', '유형별', 'type'], ['#/wrong', `틀린 문제 ${w}`, 'wrong'], ['#/vocab', '단어장', 'vocab'], ['#/info', '도움말', 'info']];
   return `<nav class="tabs">${t.map(([h, l, k]) => `<a href="${h}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 function keyBanner() {
@@ -279,7 +279,8 @@ function viewInfo() {
   h += `</div><div class="sum"><b>필기</b><br>
   · 애플펜슬은 그냥 쓰면 돼요. 손가락으로는 스크롤되고, 아래 도구의 <b>손가락</b>을 켜면 손가락으로도 써져요.<br>
   · 지우개는 닿은 획을 통째로 지워요. 되돌리기, 비우기(이 문제 필기 모두 지우기).<br>
-  · 컴퓨터에서는 마우스로 끌면 써져요.</div>
+  · 컴퓨터에서는 마우스로 끌면 써져요.<br>
+  · <b>단어</b> 펜으로 모르는 단어 위를 그으면 그 지문에서의 뜻과 함께 단어장에 들어가요. 여러 단어를 한 번에 그으면 숙어로 들어가요.</div>
   <div class="sum"><b>기록 저장</b><br>
   · 채점과 필기는 이 기기에 저장되고, 비공개 GitHub 저장소에도 올라가서 폰·아이패드끼리 이어서 볼 수 있어요. 맥은 꺼져 있어도 돼요.<br>
   · 오른쪽 위에 "인터넷 안 됨"이 뜨면 이 기기에만 저장된 상태예요. 인터넷이 되면 자동으로 올라가요.<br>
@@ -391,9 +392,100 @@ function renderExpl(id, open) {
   else box.innerHTML = `<div class="expl"><div class="none">해설 이미지가 아직 없어요.${p.explPage ? ` 책 해설편 <b>${p.explPage}쪽</b>을 보세요.` : ''}</div></div>`;
 }
 
+/* ---------- 단어 펜 → 단어장 ----------
+   words.json: 이미지마다 OCR 단어 위치 [글자, x, y, w, h, 줄], vocab.json: 이미지마다 그 지문에서의 뜻 [{w, base, ko}]
+   단어장은 items에 'v:'+기본형 으로 저장(채점 기록과 같이 GitHub에 올라감) */
+let WD = null, VC = null, VG = null;
+function loadWords() {
+  if (!loadWords.p) loadWords.p = Promise.all(['words.json', 'vocab.json'].map(f => getAsset(f, { fresh: true }).then(r => r.json())))
+    .then(([w, v]) => { WD = w; VC = v; VG = {}; for (const L of Object.values(v)) for (const e of L) { VG[e.w] = VG[e.w] || e; VG[e.base.toLowerCase()] = VG[e.base.toLowerCase()] || e; } })
+    .catch(e => { loadWords.p = null; throw e; });
+  return loadWords.p;
+}
+const norm = t => t.toLowerCase().replace(/[‘’]/g, "'").replace(/[^a-z'\-]/g, '').replace(/^'+|'+$/g, '');
+const STOP = new Set('a an the is are was were be been am i you he she it we they me him her us them my your his its our their this that these those and or but of to in on at for with by from as so if not no do does did'.split(' '));
+function lookup(img, toks) {
+  const L = (VC && VC[img]) || [], M = {}; for (const e of L) M[e.w] = e;
+  const out = [];
+  if (toks.length > 1) {          // 숙어 먼저: 그은 단어 안에 순서대로 다 들어 있는 가장 긴 숙어
+    const j = toks.join(' '); if (M[j]) return [M[j]];
+    let best = null;
+    for (const e of L) { const ws = e.w.split(' '); if (ws.length < 2) continue; let k = 0; for (const t of toks) if (t === ws[k]) k++; if (k === ws.length && (!best || ws.length > best.w.split(' ').length)) best = e; }
+    if (best) return [best];
+  }
+  for (const t of toks) { if (toks.length > 1 && STOP.has(t)) continue; const e = M[t] || (VG && VG[t]); out.push(e || { w: t, base: t, ko: '' }); }
+  return out;
+}
+function vocabAdd(es, src, line) {
+  const added = [];
+  for (const e of es) {
+    const k = 'v:' + e.base.toLowerCase(); const old = items[k];
+    if (old && !old.del) { added.push({ ...old, again: true }); continue; }
+    items[k] = { base: e.base, w: e.w, ko: e.ko, src, line, ts: Date.now() }; added.push(items[k]);
+  }
+  saveItemsLocal(); queuePush('items'); return added;
+}
+function vocabList() { return Object.entries(items).filter(([k, v]) => k.startsWith('v:') && !v.del).map(([k, v]) => ({ k, ...v })).sort((a, b) => (b.add || b.ts) - (a.add || a.ts)); }
+function toast(html, undo) {
+  let t = $('#toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.innerHTML = html + (undo ? ' <button id="toastUndo">취소</button>' : ''); t.className = 'show';
+  if (undo) $('#toastUndo').onclick = () => { undo(); t.className = ''; };
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.className = ''; }, 4500);
+}
+async function markWords(sheet, stroke, id) {
+  try { await loadWords(); } catch { toast('단어 자료를 못 불러왔어요(인터넷 확인)'); return; }
+  const cr = sheet.getBoundingClientRect(), K = cr.width / 1000, p = stroke.p;
+  const pts = []; for (let j = 0; j < p.length; j += 2) pts.push([p[j] * K, p[j + 1] * K]);
+  const cy = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+  let pick = null;
+  for (const im of sheet.querySelectorAll('img[data-src]')) {
+    const r = im.getBoundingClientRect(), top = r.top - cr.top, left = r.left - cr.left;
+    if (cy >= top && cy <= top + r.height) pick = { im, top, left, r };
+  }
+  if (!pick) return;
+  const f = pick.im.dataset.src, data = WD[f]; if (!data) { toast('이 부분은 단어 자료가 없어요'); return; }
+  const s = pick.r.width / data.W, hits = [];
+  data.w.forEach((w, i) => {
+    const x0 = pick.left + w[1] * s - 2, x1 = pick.left + (w[1] + w[3]) * s + 2, y0 = pick.top + w[2] * s - w[4] * s * 0.35, y1 = pick.top + (w[2] + w[4]) * s + w[4] * s * 0.35;
+    if (pts.some(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)) hits.push(i);
+  });
+  const toks = hits.map(i => norm(data.w[i][0])).filter(Boolean);
+  if (!toks.length) { toast('단어를 못 찾았어요. 단어 위를 가로로 그어 주세요'); return; }
+  const lineNo = data.w[hits[0]][5], line = data.w.filter(w => w[5] === lineNo).map(w => w[0]).join(' ');
+  const es = lookup(f, toks), added = vocabAdd(es, id, line);
+  toast(added.map(a => `<b>${esc(a.base)}</b> ${esc(a.ko || '(뜻 없음 — 단어장에서 적기)')}${a.again ? ' <span class="muted">· 이미 있음</span>' : ''}`).join('<br>'),
+    () => { for (const a of added) if (!a.again) items['v:' + a.base.toLowerCase()] = { del: true, ts: Date.now() }; saveItemsLocal(); queuePush('items'); });
+}
+function viewVocab() {
+  setHeader('단어장', '#/'); hideToolbar();
+  const L = vocabList(), hide = localStorage.getItem('mt_vhide') === '1';
+  let h = tabs('vocab');
+  if (!L.length) { app.innerHTML = h + `<div class="sum">아직 단어가 없어요.<br><span class="muted small">문제 화면 아래 도구에서 <b>단어</b>를 고르고 모르는 단어 위를 그으면 여기에 모여요. 여러 단어를 한 번에 그으면 숙어로 들어가요.</span></div>`; return; }
+  h += `<div class="pv-nav"><span class="where">${L.length}개</span><span class="muted small">외운 것 ${L.filter(v => v.ok).length}</span><button class="pill ${hide ? 'on' : ''}" id="vHide">${hide ? '뜻 보이기' : '뜻 가리기'}</button></div><div class="vlist">`;
+  for (const v of L) {
+    const p = D.P[v.src];
+    h += `<div class="vrow ${v.ok ? 'ok' : ''}" data-k="${esc(v.k)}"><div class="vw">${esc(v.base)}</div>
+      <div class="vk ${hide ? 'hid' : ''}">${v.ko ? esc(v.ko) : '<span class="muted">뜻 없음 · 눌러서 적기</span>'}</div>
+      ${v.line ? `<div class="vl">${esc(v.line)}</div>` : ''}
+      <div class="va"><span class="muted small">${p ? `${pad2(p.type)}-${pad2(p.num)}${p.day ? ` · ${pad2(p.day)}일차` : ''}` : ''}</span>
+      <button class="pill sm ${v.ok ? 'on' : ''}" data-a="ok">${v.ok ? '외움' : '외움 표시'}</button><button class="pill sm" data-a="del">지우기</button></div></div>`;
+  }
+  app.innerHTML = h + '</div>';
+  $('#vHide').onclick = () => { localStorage.setItem('mt_vhide', hide ? '0' : '1'); viewVocab(); };
+  app.querySelector('.vlist').onclick = e => {
+    const row = e.target.closest('.vrow'); if (!row) return; const k = row.dataset.k, v = items[k]; const b = e.target.closest('button');
+    if (b && b.dataset.a === 'del') { if (confirm(`'${v.base}'을(를) 단어장에서 지울까요?`)) { items[k] = { del: true, ts: Date.now() }; saveItemsLocal(); queuePush('items'); viewVocab(); } return; }
+    if (b && b.dataset.a === 'ok') { items[k] = { ...v, ok: !v.ok, add: v.add || v.ts, ts: Date.now() }; saveItemsLocal(); queuePush('items'); viewVocab(); return; }
+    if (e.target.closest('.vk')) {
+      const vk = e.target.closest('.vk'); if (vk.classList.contains('hid')) { vk.classList.remove('hid'); return; }
+      const m = prompt(`'${v.base}' 뜻`, v.ko || ''); if (m != null) { items[k] = { ...v, ko: m.trim(), add: v.add || v.ts, ts: Date.now() }; saveItemsLocal(); queuePush('items'); viewVocab(); }
+    }
+  };
+}
+
 /* ---------- 필기 ---------- */
 const tool = { kind: 'pen', color: '#111', finger: localStorage.getItem('mt_finger') === '1' };
-const WIDTH = { pen: 3, hl: 16 };
+const WIDTH = { pen: 3, hl: 16, word: 14 };
 class Ink {
   constructor(sheet, id) {
     this.sheet = sheet; this.id = id; this.strokes = []; this.hist = []; this.cur = null; this.touchId = null; this.dead = false;
@@ -417,7 +509,7 @@ class Ink {
   pos(cx, cy) { const r = this.cv.getBoundingClientRect(); return [Math.round((cx - r.left) * 1000 / this.W), Math.round((cy - r.top) * 1000 / this.W)]; }
   drawStroke(s) {
     const g = this.g, k = this.W / 1000, p = s.p; if (!p.length) return;
-    g.globalAlpha = s.t === 'hl' ? 0.35 : 1; g.strokeStyle = s.c; g.lineWidth = s.w * k; g.lineCap = g.lineJoin = 'round';
+    g.globalAlpha = s.t === 'hl' ? 0.35 : s.t === 'word' ? 0.3 : 1; g.strokeStyle = s.c; g.lineWidth = s.w * k; g.lineCap = g.lineJoin = 'round';
     g.beginPath(); g.moveTo(p[0] * k, p[1] * k);
     if (p.length === 2) g.lineTo(p[0] * k + 0.01, p[1] * k);
     for (let j = 2; j < p.length - 2; j += 2) { const mx = (p[j] + p[j + 2]) / 2, my = (p[j + 1] + p[j + 3]) / 2; g.quadraticCurveTo(p[j] * k, p[j + 1] * k, mx * k, my * k); }
@@ -428,13 +520,13 @@ class Ink {
     if (!this.W) return; const g = this.g;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); g.clearRect(0, 0, this.cv.width, this.cv.height);
     const all = this.cur && this.cur.t !== 'er' ? [...this.strokes, this.cur] : this.strokes;
-    for (const s of all) if (s.t === 'hl') this.drawStroke(s);
-    for (const s of all) if (s.t !== 'hl') this.drawStroke(s);
+    for (const s of all) if (s.t === 'hl' || s.t === 'word') this.drawStroke(s);
+    for (const s of all) if (s.t !== 'hl' && s.t !== 'word') this.drawStroke(s);
     g.globalAlpha = 1;
   }
   start(x, y) {
     if (tool.kind === 'eraser') { this.cur = { t: 'er', removed: [] }; this.erase(x, y); return; }
-    this.cur = { t: tool.kind, c: tool.kind === 'hl' ? '#ffd400' : tool.color, w: WIDTH[tool.kind], p: [x, y] };
+    this.cur = { t: tool.kind, c: tool.kind === 'hl' ? '#ffd400' : tool.kind === 'word' ? '#2f80ff' : tool.color, w: WIDTH[tool.kind], p: [x, y] };
     this.raf();
   }
   move(x, y) {
@@ -448,6 +540,7 @@ class Ink {
     const c = this.cur; this.cur = null; if (!c) return;
     if (c.t === 'er') { if (c.removed.length) { this.hist.push({ op: 'erase', removed: c.removed }); this.save(); } return; }
     this.strokes.push(c); this.hist.push({ op: 'add', s: c }); this.redraw(); this.save();
+    if (c.t === 'word') markWords(this.sheet, c, this.id);
   }
   erase(x, y) {
     const R = 14, R2 = R * R; let hit = false;
@@ -531,6 +624,7 @@ function route() {
   if (h[0] === 'types') return viewTypes();
   if (h[0] === 'wrong') return viewWrong();
   if (h[0] === 'info') return viewInfo();
+  if (h[0] === 'vocab') return viewVocab();
   if (['d', 't', 'w'].includes(h[0])) {
     const ctx = ctxOf(h[0], +h[1] || 0);
     if (h[0] === 'w') { const c = ctxOf('w'); if (c) return viewProblem(c, +h[1] || 1); return viewWrong(); }
@@ -555,6 +649,7 @@ async function boot() {
   D.days = days.days || [];
   D.key = ans.key || {}; D.expl = ans.expl || {}; D.meta = ans.meta || {};
   route();
+  loadWords().catch(() => { });
   await pull();
   route();
 }
