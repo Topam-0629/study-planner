@@ -518,7 +518,12 @@ function lookup(img, toks) {
     for (const e of L) { const ws = e.w.split(' '); if (ws.length < 2) continue; let k = 0; for (const t of toks) if (t === ws[k]) k++; if (k === ws.length && (!best || ws.length > best.w.split(' ').length)) best = e; }
     if (best) return [best];
   }
-  for (const t of toks) { if (toks.length > 1 && STOP.has(t)) continue; const e = M[t]; out.push(e || { w: t, base: t, ko: '' }); }   // 다른 지문의 뜻은 절대 빌려 오지 않음(문맥이 다름)
+  for (const t of toks) {
+    if (toks.length > 1 && STOP.has(t)) continue;
+    const e = M[t];
+    if (e) out.push(e);
+    else if (toks.length === 1 && t.length >= 3) out.push({ w: t, base: t, ko: '' });   // 자료에 없는 낱말 하나만 그었을 때만(뜻은 단어장에서 적기)
+  }   // 여러 낱말을 그었는데 자료에 없는 조각(한국어 뜻이 잘못 읽힌 것 등)은 버림   // 다른 지문의 뜻은 절대 빌려 오지 않음(문맥이 다름)
   return out;
 }
 function vocabAdd(es, src, line) {
@@ -568,6 +573,7 @@ async function markWords(sheet, stroke, id) {
   if (!toks.length) { toast('단어를 못 찾았어요. 단어 위를 가로로 그어 주세요'); return; }
   const lineNo = data.w[hits[0]][5], line = data.w.filter(w => w[5] === lineNo).map(w => w[0]).join(' ');
   const es = lookup(f, toks), sk = stroke.p[0] + ',' + stroke.p[1];
+  if (!es.length) { toast('단어를 못 찾았어요. 영어 단어 위를 가로로 그어 주세요'); return; }
   const P = items['p:' + id] || { L: [] }, L = (P.L || []).slice();
   for (const e of es) if (!L.some(x => x.base === e.base)) L.push({ base: e.base, w: e.w, ko: e.ko, line, k: sk });
   items['p:' + id] = { L, ts: Date.now() }; saveItemsLocal(); queuePush('items');
