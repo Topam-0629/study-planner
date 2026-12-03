@@ -185,15 +185,16 @@ async function pullInk(id) {         // 다른 기기에서 쓴 필기 받아 �
 /* ---------- 채점 상태 ---------- */
 function status(id) {               // 첫 시도 기준
   if (isTip(id)) return 'tip';
-  const it = items[id]; if (!it || it.first == null) return 'none';
+  const it = items[id]; if (!it) return 'none';
+  if (it.first == null) return it.ans != null ? 'pick' : 'none';   // 골랐지만 아직 채점 전
   const k = D.key[id]; if (!k) return 'pend';
   return it.first === k ? 'ok' : 'ng';
 }
 function stats(ids) {
-  let done = 0, ok = 0, ng = 0, pend = 0;
+  let done = 0, ok = 0, ng = 0, pend = 0, pick = 0;
   ids = ids.filter(id => !isTip(id));
-  for (const id of ids) { const s = status(id); if (s !== 'none') done++; if (s === 'ok') ok++; if (s === 'ng') ng++; if (s === 'pend') pend++; }
-  return { n: ids.length, done, ok, ng, pend };
+  for (const id of ids) { const s = status(id); if (s !== 'none' && s !== 'pick') done++; if (s === 'ok') ok++; if (s === 'ng') ng++; if (s === 'pend') pend++; if (s === 'pick') pick++; }
+  return { n: ids.length, done, ok, ng, pend, pick };
 }
 function bar(s) {
   const w = x => (100 * x / s.n).toFixed(2) + '%';
@@ -323,12 +324,61 @@ function imgTag(f, cls = '') {
   const [w, h] = D.dims[f] || [800, 1000];
   return `<img data-src="${f}" width="${w}" height="${h}" class="${cls}" alt="" draggable="false">`;
 }
+/* ---------- 문제당 타이머: 채점 전까지 그 문제 화면에 있던 시간을 더함 ---------- */
+let TM = null;
+const fmt = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+function secOf(id) { const it = items[id] || {}; return (it.sec || 0) + (TM && TM.id === id ? (Date.now() - TM.t0) / 1000 : 0); }
+function startTimer(id) {
+  stopTimer(); if (graded(id)) return;
+  TM = { id, t0: Date.now(), iv: setInterval(() => { const el = $('#timer'); if (el) el.textContent = fmt(secOf(id)); }, 500) };
+}
+function stopTimer() {
+  if (!TM) return; clearInterval(TM.iv);
+  const add = (Date.now() - TM.t0) / 1000, it = items[TM.id] || {};
+  if (add > 0.5) { items[TM.id] = { ...it, sec: Math.round((it.sec || 0) + add), ts: Date.now() }; saveItemsLocal(); queuePush('items'); }
+  TM = null;
+}
+/* ---------- 한 사이클 채점: 다 풀고 나서 한꺼번에 ---------- */
+function gradable(ids) { return ids.filter(x => !isTip(x) && items[x] && items[x].ans != null && items[x].first == null); }
+function gradeBarHTML(ctx) {
+  const real = ctx.ids.filter(x => !isTip(x)), g = gradable(real).length, left = real.filter(x => status(x) === 'none').length;
+  if (!g) return '';
+  return `<div class="gradebar"><span>${left ? `안 푼 문제 ${left}개 남음` : '다 풀었어요'} · 채점 전 ${g}문제</span><button class="btn ${left ? '' : 'primary'}" id="gradeBtn">채점하기</button></div>`;
+}
+function gradeCycle(ctx) {
+  stopTimer();
+  const real = ctx.ids.filter(x => !isTip(x)), ids = gradable(real), left = real.filter(x => status(x) === 'none').length;
+  if (!ids.length) return;
+  if (left && !confirm(`안 푼 문제가 ${left}개 있어요. 지금까지 푼 ${ids.length}문제만 채점할까요?`)) return;
+  const now = Date.now();
+  for (const x of ids) items[x] = { ...items[x], first: items[x].ans, gat: now, ts: now };
+  saveItemsLocal(); queuePush('items');
+  for (const x of ids) revealWords(x);
+  location.hash = `${ctx.base.replace('#/', '#/r/')}/${now}`;
+}
+function viewResult(ctx, at) {
+  setHeader(`${ctx.title} 채점 결과`, ctx.base + '/1'); hideToolbar();
+  const real = ctx.ids.filter(x => !isTip(x));
+  let ids = real.filter(x => items[x] && items[x].gat == at); if (!ids.length) ids = real.filter(x => graded(x));
+  const ok = ids.filter(x => status(x) === 'ok').length, tot = ids.reduce((a, x) => a + (items[x].sec || 0), 0);
+  let h = `<div class="sum"><div class="big">${ok} / ${ids.length}</div><span class="muted">맞은 문제 · 걸린 시간 ${fmt(tot)}${ids.length ? ` · 문제당 평균 ${fmt(tot / ids.length)}` : ''}</span></div><div class="rlist">`;
+  for (const x of ids) {
+    const p = D.P[x], it = items[x], st = status(x), k = D.key[x];
+    h += `<a class="rrow ${st}" href="${ctx.base}/${ctx.ids.indexOf(x) + 1}"><b>${pad2(p.type)}-${pad2(p.num)}</b><span>${st === 'ok' ? '정답' : st === 'ng' ? '오답' : '채점 대기'}</span><span class="muted">고른 답 ${CIRC[it.first]}${st === 'ng' ? ` · 정답 ${CIRC[k]}` : ''}</span><span class="t">${fmt(it.sec || 0)}</span></a>`;
+  }
+  h += '</div>';
+  const W = vocabList().filter(v => ids.includes(v.src));
+  if (W.length) h += `<h2 class="sec">표시한 단어 ${W.length}개</h2><div class="words">${W.map(v => `<div class="wr"><b>${esc(v.base)}</b><span>${v.ko ? esc(v.ko) : '<span class="muted">뜻 없음 · 단어장에서 적기</span>'}</span></div>`).join('')}</div>`;
+  h += `<div class="bottomnav"><a class="btn" href="${ctx.back}">목록으로</a>${ids.some(x => status(x) === 'ng') ? `<a class="btn primary" href="${ctx.base}/${ctx.ids.indexOf(ids.find(x => status(x) === 'ng')) + 1}">틀린 문제 해설 보기 ›</a>` : ''}</div>`;
+  app.innerHTML = h;
+  window.scrollTo(0, 0);
+}
 function viewProblem(ctx, i) {
   const ids = ctx.ids; i = Math.min(Math.max(1, i), ids.length);
   const id = ids[i - 1], p = D.P[id];
   setHeader(ctx.title, ctx.back);
   const nReal = ids.filter(x => !isTip(x)).length, nth = ids.slice(0, i).filter(x => !isTip(x)).length;
-  let h = `<div class="pv-nav"><span class="where">${isTip(id) ? '유형 TIP' : `${nth} / ${nReal}`}</span><span class="muted small">첫 시도 ${scoreText(stats(ids))}</span>${ctx.day ? `<button class="pill ${dayDone(ctx.day.day) ? 'on' : ''}" id="dayDoneBtn">${dayDone(ctx.day.day) ? '완료됨' : '일차 완료 표시'}</button>` : ''}</div><div class="chips">`;
+  let h = `<div class="pv-nav"><span class="where">${isTip(id) ? '유형 TIP' : `${nth} / ${nReal}`}</span>${!isTip(id) ? `<span class="tmr ${graded(id) ? 'done' : ''}" id="timer">${fmt(secOf(id))}</span>` : ''}<span class="muted small">첫 시도 ${scoreText(stats(ids))}</span>${ctx.day ? `<button class="pill ${dayDone(ctx.day.day) ? 'on' : ''}" id="dayDoneBtn">${dayDone(ctx.day.day) ? '완료됨' : '일차 완료 표시'}</button>` : ''}</div><div class="chips">`;
   ids.forEach((x, j) => { const q = D.P[x]; h += `<a href="${ctx.base}/${j + 1}" class="${status(x)} ${j + 1 === i ? 'cur' : ''}">${isTip(x) ? `TIP ${x.slice(4)}` : ctx.day && ctx.day.ranges.length === 1 ? pad2(q.num) : `${pad2(q.type)}-${pad2(q.num)}`}</a>`; });
   if (isTip(id)) return viewTip(ctx, i, id, h);
   h += `</div><div class="meta"><b>${pad2(p.type)} ${esc(p.typeName)} · ${pad2(p.num)}번</b> · ${esc(p.src)} · 책 ${p.page}쪽${p.day ? ` · ${pad2(p.day)}일차` : ''}</div>`;
@@ -341,6 +391,7 @@ function viewProblem(ctx, i) {
     <div id="wordsBox"></div>
     <div id="explBox"></div>
     <div id="daySum"></div>
+    <div id="gradeBox"></div>
     <div class="bottomnav">
       ${i > 1 ? `<a class="btn" href="${ctx.base}/${i - 1}">‹ 이전</a>` : `<span class="btn" style="visibility:hidden">‹</span>`}
       ${i < ids.length ? `<a class="btn primary" href="${ctx.base}/${i + 1}">다음 ›</a>` : `<a class="btn" href="${ctx.back}">목록으로</a>`}
@@ -354,6 +405,8 @@ function viewProblem(ctx, i) {
   if (ctx.day) $('#dayDoneBtn').onclick = () => { const v = !dayDone(ctx.day.day); setDayDone(ctx.day.day, v); const b = $('#dayDoneBtn'); b.classList.toggle('on', v); b.textContent = v ? '완료됨' : '일차 완료 표시'; };
   $('#answers').onclick = e => { const b = e.target.closest('button'); if (b) choose(id, +b.dataset.n, ctx, i); };
   paintAnswer(id, ctx, i);
+  paintGrade(ctx);
+  startTimer(id);
   // 다음 문제 이미지 미리 받기
   const nx = D.P[ids[i]]; if (nx) [...nx.passage, ...nx.imgs].forEach(f => assetURL(f).catch(() => { }));
   // 이 묶음(일차) 전체를 기기에 받아 두기 → 학교에서 인터넷이 끊겨도 풀 수 있음
@@ -381,12 +434,13 @@ function viewTip(ctx, i, id, h) {
   prefetch(ids.flatMap(x => isTip(x) ? (D.tips[x.slice(4)] || []) : [...D.P[x].passage, ...D.P[x].imgs, ...(D.expl[x] || [])]));
 }
 function choose(id, n, ctx, i) {
-  const it = items[id];
-  if (it && it.ans != null) return;            // 이미 답함 → '다시 풀기' 눌러야 바뀜
-  items[id] = it ? { ...it, ans: n, ts: Date.now() } : { first: n, ans: n, ts: Date.now() };
+  const it = items[id] || {};
+  if (it.first != null && it.ans != null) return;   // 채점 끝난 문제 → '다시 풀기' 눌러야 바뀜
+  items[id] = { ...it, ans: n, ts: Date.now() };
   saveItemsLocal(); queuePush('items', id);
   paintAnswer(id, ctx, i, true);
-  revealWords(id);
+  if (it.first != null) revealWords(id);       // 다시 풀기는 바로 채점
+  paintGrade(ctx);
   // 칩 색 갱신
   const chip = document.querySelectorAll('.chips a')[i - 1]; if (chip) chip.className = status(id) + ' cur';
 }
@@ -402,6 +456,11 @@ function paintAnswer(id, ctx, i, justNow) {
     return;
   }
   const a = it.ans;
+  if (it.first == null) {                      // 채점 전: 고른 답만 표시(바꿀 수 있음)
+    btns[a - 1].className = 'pick';
+    res.className = 'result pend'; res.textContent = `${CIRC[a]} 골랐어요 · 다 풀고 나서 한꺼번에 채점해요`;
+    renderExpl(id, false); paintPending(id); return;
+  }
   if (!k) {
     btns[a - 1].className = 'pick';
     res.className = 'result pend'; res.textContent = `${CIRC[a]} 기록됨 · 정답표가 아직 없어 채점은 나중에 돼요`;
@@ -419,10 +478,14 @@ function paintAnswer(id, ctx, i, justNow) {
   renderExpl(id, false);
   if (graded(id)) paintWords(id); else paintPending(id);
   // 일차 끝 요약
-  if (ctx.day) {
+  if (false && ctx.day) {
     const s = stats(ctx.ids);
     if (s.done === s.n) $('#daySum').innerHTML = `<div class="banner ok" style="margin-top:12px">${pad2(ctx.day.day)}일차 끝! 첫 시도 ${scoreText(s)}${s.ng ? ` · 틀린 ${s.ng}문제는 '틀린 문제' 탭에 모여 있어요` : ''}</div>`;
   }
+}
+function paintGrade(ctx) {
+  const box = $('#gradeBox'); if (!box) return;
+  box.innerHTML = gradeBarHTML(ctx); const b = $('#gradeBtn'); if (b) b.onclick = () => gradeCycle(ctx);
 }
 function renderExpl(id, open) {
   const box = $('#explBox'); if (!box) return;
@@ -512,7 +575,7 @@ async function markWords(sheet, stroke, id) {
   toast(`단어 표시함 · ${isTip(id) ? "아래 '표시한 단어 보기'를 누르면" : '채점하면'} 뜻이 나와요`);
   paintPending(id);
 }
-const graded = id => !isTip(id) && items[id] && items[id].ans != null;
+const graded = id => !isTip(id) && items[id] && items[id].first != null;
 function pendingOf(id) { const P = items['p:' + id]; return (P && P.L) || []; }
 function prunePending(id, strokes) {   // 지운 단어 펜 자국의 단어는 표시에서도 뺌
   const P = items['p:' + id]; if (!P || !P.L || !P.L.length) return;
@@ -698,11 +761,14 @@ tb.addEventListener('click', e => {
 });
 paintToolbar();
 window.addEventListener('pagehide', () => { if (ink) ink.flush(); push(); });
-document.addEventListener('visibilitychange', () => { if (!D.list.length) return; if (document.hidden) { if (ink) ink.flush(); push(); } else pull().then(() => { if (!ink) route(); }); });
+let resumeId = null;
+document.addEventListener('visibilitychange', () => { if (!D.list.length) return; if (!document.hidden && resumeId && ink && ink.id === resumeId) { startTimer(resumeId); resumeId = null; } if (document.hidden) { resumeId = TM && TM.id; stopTimer(); if (ink) ink.flush(); push(); } else pull().then(() => { if (!ink) route(); }); });
 
 /* ---------- 길찾기 ---------- */
 function route() {
+  stopTimer();
   const h = location.hash.replace(/^#\/?/, '').split('/');
+  if (h[0] === 'r') { const c = h[1] === 'w' ? ctxOf('w') : ctxOf(h[1], +h[2] || 0); if (c) return viewResult(c, +h[h.length - 1]); }
   if (h[0] === 'types') return viewTypes();
   if (h[0] === 'wrong') return viewWrong();
   if (h[0] === 'info') return viewInfo();

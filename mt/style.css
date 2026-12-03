@@ -114,6 +114,18 @@ h2.sec{font-size:14px;margin:22px 2px 10px;color:var(--mute);font-weight:400}
 table.keytbl{border-collapse:collapse;font-size:13px;width:100%}
 table.keytbl td,table.keytbl th{border:1px solid var(--line);padding:5px 6px;text-align:center}
 #toolbar .tb-word{color:#2f80ff;font-weight:500}
+/* 타이머·채점 */
+.tmr{font-family:var(--num);font-weight:500;font-size:15px;font-variant-numeric:tabular-nums;padding:4px 12px;border-radius:14px;border:1.5px solid var(--line)}
+.tmr.done{color:var(--mute)}
+.chips a.pick{background:var(--soft);border-color:var(--fg)}
+.gradebar{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1.5px solid var(--line);border-radius:18px;padding:10px 10px 10px 16px;margin-top:16px;font-size:14px}
+.sum .big{font-family:var(--num);font-size:40px;font-weight:700;line-height:1.1;margin-bottom:4px}
+.rlist{display:grid;gap:6px;margin-bottom:8px}
+.rrow{display:grid;grid-template-columns:64px 64px 1fr auto;align-items:center;gap:8px;background:var(--soft);border-radius:14px;padding:12px 14px;font-size:14px}
+.rrow b{font-family:var(--num);font-weight:500}
+.rrow.ok span:nth-child(2){color:var(--good);font-weight:500}
+.rrow.ng span:nth-child(2){color:var(--bad);font-weight:500}
+.rrow .t{font-family:var(--num);font-variant-numeric:tabular-nums;color:var(--mute)}
 /* 표시한 단어(채점 뒤) */
 .words{border:1.5px solid var(--line);border-radius:16px;padding:12px 16px;margin:4px 0 10px}
 .words .wr{display:flex;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:15px}
