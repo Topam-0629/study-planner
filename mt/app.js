@@ -343,13 +343,14 @@ function gradable(ids) { return ids.filter(x => !isTip(x) && items[x] && items[x
 function gradeBarHTML(ctx) {
   const real = ctx.ids.filter(x => !isTip(x)), g = gradable(real).length, left = real.filter(x => status(x) === 'none').length;
   if (!g) return '';
-  return `<div class="gradebar"><span>${left ? `안 푼 문제 ${left}개 남음` : '다 풀었어요'} · 채점 전 ${g}문제</span><button class="btn ${left ? '' : 'primary'}" id="gradeBtn">채점하기</button></div>`;
+  if (left) return `<div class="gradebar"><span>안 푼 문제 ${left}개 남음 · 다 풀면 채점하기가 나와요</span></div>`;
+  return `<div class="gradebar"><span>다 풀었어요 · ${g}문제</span><button class="btn primary" id="gradeBtn">채점하기</button></div>`;
 }
 function gradeCycle(ctx) {
   stopTimer();
   const real = ctx.ids.filter(x => !isTip(x)), ids = gradable(real), left = real.filter(x => status(x) === 'none').length;
   if (!ids.length) return;
-  if (left && !confirm(`안 푼 문제가 ${left}개 있어요. 지금까지 푼 ${ids.length}문제만 채점할까요?`)) return;
+  if (left) return;
   const now = Date.now();
   for (const x of ids) items[x] = { ...items[x], first: items[x].ans, gat: now, ts: now };
   saveItemsLocal(); queuePush('items');
@@ -381,7 +382,7 @@ function viewProblem(ctx, i) {
   let h = `<div class="pv-nav"><span class="where">${isTip(id) ? '유형 TIP' : `${nth} / ${nReal}`}</span>${!isTip(id) ? `<span class="tmr ${graded(id) ? 'done' : ''}" id="timer">${fmt(secOf(id))}</span>` : ''}<span class="muted small">첫 시도 ${scoreText(stats(ids))}</span>${ctx.day ? `<button class="pill ${dayDone(ctx.day.day) ? 'on' : ''}" id="dayDoneBtn">${dayDone(ctx.day.day) ? '완료됨' : '일차 완료 표시'}</button>` : ''}</div><div class="chips">`;
   ids.forEach((x, j) => { const q = D.P[x]; h += `<a href="${ctx.base}/${j + 1}" class="${status(x)} ${j + 1 === i ? 'cur' : ''}">${isTip(x) ? `TIP ${x.slice(4)}` : ctx.day && ctx.day.ranges.length === 1 ? pad2(q.num) : `${pad2(q.type)}-${pad2(q.num)}`}</a>`; });
   if (isTip(id)) return viewTip(ctx, i, id, h);
-  h += `</div><div class="meta"><b>${pad2(p.type)} ${esc(p.typeName)} · ${pad2(p.num)}번</b> · ${esc(p.src)} · 책 ${p.page}쪽${p.day ? ` · ${pad2(p.day)}일차` : ''}</div>`;
+  h += `</div><div class="meta"><b>${pad2(p.type)} ${esc(p.typeName)} · ${pad2(p.num)}번</b> · ${esc(p.src)} · 책 ${p.page}쪽${p.day ? ` · ${pad2(p.day)}일차` : ''}${D.stats[id] ? ` · <span class="rate">전국 정답률 ${rateText(id)}</span>` : ''}</div>`;
   h += `<div class="sheet" id="sheet">`;
   if (p.passage.length) h += `<div class="setlabel">[${p.set}] 지문 — 이 묶음의 홀수번만 풀어요</div>` + p.passage.map((f, j) => imgTag(f, j === p.passage.length - 1 ? 'psg-end' : '')).join('');
   h += p.imgs.map(f => imgTag(f)).join('') + `</div>`;
@@ -783,8 +784,17 @@ tb.addEventListener('click', e => {
 });
 paintToolbar();
 window.addEventListener('pagehide', () => { if (ink) ink.flush(); push(); });
+const VER = 12;     // index.html의 app.js?v= 와 같게
+async function checkUpdate() {
+  try {
+    const t = await fetch('index.html?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
+    const m = t.match(/app\.js\?v=(\d+)/);
+    if (m && +m[1] > VER && !(ink && ink.cur)) { stopTimer(); if (ink) ink.flush(); push(); setTimeout(() => location.reload(), 300); }
+  } catch { }
+}
+setInterval(checkUpdate, 3 * 60 * 1000);
 let resumeId = null;
-document.addEventListener('visibilitychange', () => { if (!D.list.length) return; if (!document.hidden && resumeId && ink && ink.id === resumeId) { startTimer(resumeId); resumeId = null; } if (document.hidden) { resumeId = TM && TM.id; stopTimer(); if (ink) ink.flush(); push(); } else pull().then(() => { if (!ink) route(); }); });
+document.addEventListener('visibilitychange', () => { if (!D.list.length) return; if (!document.hidden) checkUpdate(); if (!document.hidden && resumeId && ink && ink.id === resumeId) { startTimer(resumeId); resumeId = null; } if (document.hidden) { resumeId = TM && TM.id; stopTimer(); if (ink) ink.flush(); push(); } else pull().then(() => { if (!ink) route(); }); });
 
 /* ---------- 길찾기 ---------- */
 function route() {
