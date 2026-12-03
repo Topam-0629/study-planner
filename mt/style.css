@@ -138,3 +138,4 @@ table.keytbl td,table.keytbl th{border:1px solid var(--line);padding:5px 6px;tex
   #toolbar button.tb-txt,#toolbar .tb-toggle{padding:0 8px}
   .answers button{height:52px;font-size:20px}
 }
+.chips a.tip{border-style:dashed;font-weight:700}

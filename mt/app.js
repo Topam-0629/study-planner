@@ -6,7 +6,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const pad2 = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const D = { P: {}, list: [], days: [], types: [], key: {}, expl: {}, meta: {}, dims: {} };
+const D = { P: {}, list: [], days: [], types: [], key: {}, expl: {}, meta: {}, dims: {}, tips: {} };
+const isTip = id => id.startsWith('tip-');
 let items = {};            // id -> {first, ans, ts}
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -183,12 +184,14 @@ async function pullInk(id) {         // 다른 기기에서 쓴 필기 받아 �
 
 /* ---------- 채점 상태 ---------- */
 function status(id) {               // 첫 시도 기준
+  if (isTip(id)) return 'tip';
   const it = items[id]; if (!it || it.first == null) return 'none';
   const k = D.key[id]; if (!k) return 'pend';
   return it.first === k ? 'ok' : 'ng';
 }
 function stats(ids) {
   let done = 0, ok = 0, ng = 0, pend = 0;
+  ids = ids.filter(id => !isTip(id));
   for (const id of ids) { const s = status(id); if (s !== 'none') done++; if (s === 'ok') ok++; if (s === 'ng') ng++; if (s === 'pend') pend++; }
   return { n: ids.length, done, ok, ng, pend };
 }
@@ -225,7 +228,20 @@ function keyBanner() {
   if (n < D.list.length) return `<div class="banner">정답표 ${n}/${D.list.length}문제만 들어 있어요. 나머지는 기록만 해 둬요.</div>`;
   return '';
 }
-function firstUnsolved(ids) { const i = ids.findIndex(id => status(id) === 'none'); return i < 0 ? 1 : i + 1; }
+function firstUnsolved(ids) {        // 아직 하나도 안 풀었으면 처음(유형 TIP)부터
+  if (!ids.some(id => !isTip(id) && status(id) !== 'none')) return 1;
+  const i = ids.findIndex(id => status(id) === 'none'); return i < 0 ? 1 : i + 1;
+}
+/* 유형 TIP(유형 공략법·필수 암기 어휘와 표현·대표 예제)은 그 유형 01번 바로 앞에 둔다 */
+function dayIds(d) {
+  const out = [];
+  for (const [t, a, b] of d.ranges) {
+    if (a === 1 && D.tips[pad2(t)]) out.push('tip-' + pad2(t));
+    out.push(...d.ids.filter(id => { const q = D.P[id]; return q.type === t && q.num >= a && q.num <= b; }));
+  }
+  return out;
+}
+function typeIds(t) { const ids = D.list.filter(p => p.type === t).map(p => p.id); return D.tips[pad2(t)] ? ['tip-' + pad2(t), ...ids] : ids; }
 
 function viewHome() {
   setHeader('마더텅 고2 영어 독해 · 홀수번', null); hideToolbar();
@@ -235,7 +251,7 @@ function viewHome() {
   h += '<div class="list">';
   for (const d of D.days) {
     const s = stats(d.ids), fin = dayDone(d.day) || s.done === s.n;
-    h += `<a class="card ${fin ? 'done' : ''}" href="#/d/${d.day}/${firstUnsolved(d.ids)}">
+    h += `<a class="card ${fin ? 'done' : ''}" href="#/d/${d.day}/${firstUnsolved(dayIds(d))}">
       <div class="h"><span class="d">${pad2(d.day)}일차</span>${fin ? '<span class="tag">완료</span>' : `<span class="sc">${scoreText(s)}</span>`}</div>
       <div class="s">${esc(dayLabel(d))}<br>홀수번 ${d.ids.length}문제</div>${bar(s)}</a>`;
   }
@@ -246,7 +262,7 @@ function viewTypes() {
   let h = tabs('type') + keyBanner() + '<div class="list">';
   D.types.forEach((name, i) => {
     const ids = D.list.filter(p => p.type === i + 1).map(p => p.id); const s = stats(ids);
-    h += `<a class="card ${s.done === s.n ? 'done' : ''}" href="#/t/${i + 1}/${firstUnsolved(ids)}">
+    h += `<a class="card ${s.done === s.n ? 'done' : ''}" href="#/t/${i + 1}/${firstUnsolved(typeIds(i + 1))}">
       <div class="h"><span class="d">${pad2(i + 1)} ${esc(name)}</span><span class="sc">${scoreText(s)}</span></div>
       <div class="s">홀수번 ${ids.length}문제</div>${bar(s)}</a>`;
   });
@@ -299,8 +315,8 @@ function viewInfo() {
 /* ---------- 문제 화면 ---------- */
 let ink = null;
 function ctxOf(kind, arg) {
-  if (kind === 'd') { const d = D.days[arg - 1]; return d && { ids: d.ids, title: `${pad2(d.day)}일차`, base: `#/d/${d.day}`, back: '#/', day: d }; }
-  if (kind === 't') { const ids = D.list.filter(p => p.type === arg).map(p => p.id); return ids.length && { ids, title: `${pad2(arg)} ${D.types[arg - 1]}`, base: `#/t/${arg}`, back: '#/types' }; }
+  if (kind === 'd') { const d = D.days[arg - 1]; return d && { ids: dayIds(d), title: `${pad2(d.day)}일차`, base: `#/d/${d.day}`, back: '#/', day: d }; }
+  if (kind === 't') { const ids = typeIds(arg); return ids.length && { ids, title: `${pad2(arg)} ${D.types[arg - 1]}`, base: `#/t/${arg}`, back: '#/types' }; }
   if (kind === 'w') { const ids = wrongIds(); return ids.length && { ids, title: '틀린 문제', base: '#/w', back: '#/wrong', frozen: true }; }
 }
 function imgTag(f, cls = '') {
@@ -311,8 +327,10 @@ function viewProblem(ctx, i) {
   const ids = ctx.ids; i = Math.min(Math.max(1, i), ids.length);
   const id = ids[i - 1], p = D.P[id];
   setHeader(ctx.title, ctx.back);
-  let h = `<div class="pv-nav"><span class="where">${i} / ${ids.length}</span><span class="muted small">첫 시도 ${scoreText(stats(ids))}</span>${ctx.day ? `<button class="pill ${dayDone(ctx.day.day) ? 'on' : ''}" id="dayDoneBtn">${dayDone(ctx.day.day) ? '완료됨' : '일차 완료 표시'}</button>` : ''}</div><div class="chips">`;
-  ids.forEach((x, j) => { const q = D.P[x]; h += `<a href="${ctx.base}/${j + 1}" class="${status(x)} ${j + 1 === i ? 'cur' : ''}">${ctx.day && ctx.day.ranges.length === 1 ? pad2(q.num) : `${pad2(q.type)}-${pad2(q.num)}`}</a>`; });
+  const nReal = ids.filter(x => !isTip(x)).length, nth = ids.slice(0, i).filter(x => !isTip(x)).length;
+  let h = `<div class="pv-nav"><span class="where">${isTip(id) ? '유형 TIP' : `${nth} / ${nReal}`}</span><span class="muted small">첫 시도 ${scoreText(stats(ids))}</span>${ctx.day ? `<button class="pill ${dayDone(ctx.day.day) ? 'on' : ''}" id="dayDoneBtn">${dayDone(ctx.day.day) ? '완료됨' : '일차 완료 표시'}</button>` : ''}</div><div class="chips">`;
+  ids.forEach((x, j) => { const q = D.P[x]; h += `<a href="${ctx.base}/${j + 1}" class="${status(x)} ${j + 1 === i ? 'cur' : ''}">${isTip(x) ? `TIP ${x.slice(4)}` : ctx.day && ctx.day.ranges.length === 1 ? pad2(q.num) : `${pad2(q.type)}-${pad2(q.num)}`}</a>`; });
+  if (isTip(id)) return viewTip(ctx, i, id, h);
   h += `</div><div class="meta"><b>${pad2(p.type)} ${esc(p.typeName)} · ${pad2(p.num)}번</b> · ${esc(p.src)} · 책 ${p.page}쪽${p.day ? ` · ${pad2(p.day)}일차` : ''}</div>`;
   h += `<div class="sheet" id="sheet">`;
   if (p.passage.length) h += `<div class="setlabel">[${p.set}] 지문 — 이 묶음의 홀수번만 풀어요</div>` + p.passage.map((f, j) => imgTag(f, j === p.passage.length - 1 ? 'psg-end' : '')).join('');
@@ -338,7 +356,26 @@ function viewProblem(ctx, i) {
   // 다음 문제 이미지 미리 받기
   const nx = D.P[ids[i]]; if (nx) [...nx.passage, ...nx.imgs].forEach(f => assetURL(f).catch(() => { }));
   // 이 묶음(일차) 전체를 기기에 받아 두기 → 학교에서 인터넷이 끊겨도 풀 수 있음
-  prefetch(ids.flatMap(x => [...D.P[x].passage, ...D.P[x].imgs, ...(D.expl[x] || [])]));
+  prefetch(ids.flatMap(x => isTip(x) ? (D.tips[x.slice(4)] || []) : [...D.P[x].passage, ...D.P[x].imgs, ...(D.expl[x] || [])]));
+}
+function viewTip(ctx, i, id, h) {
+  const t = +id.slice(4), files = D.tips[pad2(t)], ids = ctx.ids;
+  const pages = files.map(f => +f.match(/_(\d{3})\.png$/)[1]);
+  h += `</div><div class="meta"><b>${pad2(t)} ${esc(D.types[t - 1])} · 유형 TIP</b> · 유형 공략법, 필수 암기 어휘와 표현, 대표 예제 · 책 ${pages[0]}~${pages[pages.length - 1]}쪽</div>`;
+  h += `<div class="sheet" id="sheet">${files.map(f => imgTag(f)).join('')}</div>`;
+  const nx = ids[i];
+  h += `<div class="bottomnav">
+      ${i > 1 ? `<a class="btn" href="${ctx.base}/${i - 1}">‹ 이전</a>` : `<span class="btn" style="visibility:hidden">‹</span>`}
+      ${nx ? `<a class="btn primary" href="${ctx.base}/${i + 1}">${D.P[nx] && D.P[nx].num === 1 ? '01번 문제 시작 ›' : '다음 ›'}</a>` : `<a class="btn" href="${ctx.back}">목록으로</a>`}
+    </div>`;
+  app.innerHTML = h;
+  hydrate(app);
+  window.scrollTo(0, 0);
+  showToolbar();
+  if (ink) ink.destroy();
+  ink = new Ink($('#sheet'), id);
+  if (ctx.day) $('#dayDoneBtn').onclick = () => { const v = !dayDone(ctx.day.day); setDayDone(ctx.day.day, v); const b = $('#dayDoneBtn'); b.classList.toggle('on', v); b.textContent = v ? '완료됨' : '일차 완료 표시'; };
+  prefetch(ids.flatMap(x => isTip(x) ? (D.tips[x.slice(4)] || []) : [...D.P[x].passage, ...D.P[x].imgs, ...(D.expl[x] || [])]));
 }
 function choose(id, n, ctx, i) {
   const it = items[id];
@@ -658,6 +695,7 @@ async function boot() {
   for (const p of D.list) D.P[p.id] = p;
   D.days = days.days || [];
   D.key = ans.key || {}; D.expl = ans.expl || {}; D.meta = ans.meta || {};
+  try { const tp = await getAsset('tips.json', { fresh: true }).then(r => r.json()); D.tips = tp.tips || {}; Object.assign(D.dims, tp.dims || {}); } catch { D.tips = {}; }
   route();
   loadWords().catch(() => { });
   await pull();
