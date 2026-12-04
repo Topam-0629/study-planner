@@ -220,7 +220,7 @@ function setHeader(title, back) {   // 계획 앱 안(/study-planner/mt/)에서�
 }
 function tabs(on) {
   const w = D.list.filter(p => status(p.id) === 'ng').length;
-  const t = [['#/', '일차별', 'day'], ['#/types', '유형별', 'type'], ['#/wrong', `틀린 문제 ${w}`, 'wrong'], ['#/vocab', '단어장', 'vocab'], ['#/info', '도움말', 'info']];
+  const t = [['#/', '일차별', 'day'], ['#/types', '유형별', 'type'], ['#/wrong', `틀린 문제 ${w}`, 'wrong'], ['#/saved', `다시 볼 문제 ${savedIds().length}`, 'saved'], ['#/vocab', '단어장', 'vocab'], ['#/info', '도움말', 'info']];
   return `<nav class="tabs">${t.map(([h, l, k]) => `<a href="${h}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</nav>`;
 }
 function keyBanner() {
@@ -268,6 +268,23 @@ function viewTypes() {
       <div class="s">홀수번 ${ids.length}문제</div>${bar(s)}</a>`;
   });
   app.innerHTML = h + '</div>';
+}
+const saved = id => !!(items['b:' + id] && items['b:' + id].on);   // 다시 볼 문제(맞힌 것도 저장)
+function setSaved(id, on) { items['b:' + id] = { on, ts: Date.now() }; saveItemsLocal(); queuePush('items'); }
+function savedIds() { return D.list.filter(p => saved(p.id)).map(p => p.id); }
+function viewSaved() {
+  setHeader('다시 볼 문제', '#/'); hideToolbar();
+  const S = savedIds();
+  let h = tabs('saved');
+  if (!S.length) { app.innerHTML = h + `<div class="sum">아직 저장한 문제가 없어요.<br><span class="muted small">채점한 뒤 문제 아래 <b>다시 볼 문제 저장</b>을 누르면 맞힌 문제도 여기에 모여요.</span></div>`; return; }
+  h += `<div class="sum">저장한 문제 <b>${S.length}</b>개 · <a href="#/s/1">처음부터 다시 보기 ›</a></div>`;
+  for (const d of D.days) {
+    const ids = d.ids.filter(id => S.includes(id)); if (!ids.length) continue;
+    h += `<h2 class="sec">${pad2(d.day)}일차 · ${esc(dayLabel(d))}</h2><div class="chips">`;
+    for (const id of ids) { const p = D.P[id]; h += `<a class="${status(id)}" href="#/s/${S.indexOf(id) + 1}" title="${esc(p.src)}">${pad2(p.type)}-${pad2(p.num)}</a>`; }
+    h += '</div>';
+  }
+  app.innerHTML = h + `<p class="muted small">초록은 맞힌 문제, 빨강은 틀린 문제예요. 저장을 풀려면 문제 화면에서 <b>저장됨</b>을 다시 누르세요.</p>`;
 }
 function wrongIds() { return D.list.filter(p => status(p.id) === 'ng').map(p => p.id); }
 function viewWrong() {
@@ -318,6 +335,7 @@ let ink = null;
 function ctxOf(kind, arg) {
   if (kind === 'd') { const d = D.days[arg - 1]; return d && { ids: dayIds(d), title: `${pad2(d.day)}일차`, base: `#/d/${d.day}`, back: '#/', day: d }; }
   if (kind === 't') { const ids = typeIds(arg); return ids.length && { ids, title: `${pad2(arg)} ${D.types[arg - 1]}`, base: `#/t/${arg}`, back: '#/types' }; }
+  if (kind === 's') { const ids = savedIds(); return ids.length && { ids, title: '다시 볼 문제', base: '#/s', back: '#/saved' }; }
   if (kind === 'w') { const ids = wrongIds(); return ids.length && { ids, title: '틀린 문제', base: '#/w', back: '#/wrong', frozen: true }; }
 }
 function imgTag(f, cls = '') {
@@ -473,7 +491,8 @@ function paintAnswer(id, ctx, i, justNow) {
     res.className = 'result ng'; res.textContent = `오답 · 고른 답 ${CIRC[a]} · 정답 ${CIRC[k]}`;
   }
   if (it.first !== a) res.innerHTML += ` <span class="first">(첫 시도 ${CIRC[it.first]})</span>`;
-  act.innerHTML = `<button class="btn" id="explBtn">해설 보기</button><button class="btn" id="retryBtn">다시 풀기</button>`;
+  act.innerHTML = `<button class="btn" id="explBtn">해설 보기</button><button class="btn" id="retryBtn">다시 풀기</button><button class="btn ${saved(id) ? 'primary' : ''}" id="saveBtn">${saved(id) ? '저장됨' : '다시 볼 문제 저장'}</button>`;
+  $('#saveBtn').onclick = () => { const v = !saved(id); setSaved(id, v); const b = $('#saveBtn'); b.classList.toggle('primary', v); b.textContent = v ? '저장됨' : '다시 볼 문제 저장'; };
   $('#retryBtn').onclick = () => { items[id] = { ...items[id], ans: null, ts: Date.now() }; saveItemsLocal(); queuePush('items', id); paintAnswer(id, ctx, i); };
   $('#explBtn').onclick = () => { const open = !$('#explBox').dataset.open; renderExpl(id, open); if (open) $('#explBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   renderExpl(id, false);
@@ -784,7 +803,7 @@ tb.addEventListener('click', e => {
 });
 paintToolbar();
 window.addEventListener('pagehide', () => { if (ink) ink.flush(); push(); });
-const VER = 12;     // index.html의 app.js?v= 와 같게
+const VER = 13;     // index.html의 app.js?v= 와 같게
 async function checkUpdate() {
   try {
     const t = await fetch('index.html?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
@@ -803,6 +822,8 @@ function route() {
   if (h[0] === 'r') { const c = h[1] === 'w' ? ctxOf('w') : ctxOf(h[1], +h[2] || 0); if (c) return viewResult(c, +h[h.length - 1]); }
   if (h[0] === 'types') return viewTypes();
   if (h[0] === 'wrong') return viewWrong();
+  if (h[0] === 'saved') return viewSaved();
+  if (h[0] === 's') { const c = ctxOf('s'); if (c) return viewProblem(c, +h[1] || 1); return viewSaved(); }
   if (h[0] === 'info') return viewInfo();
   if (h[0] === 'vocab') return viewVocab();
   if (['d', 't', 'w'].includes(h[0])) {
