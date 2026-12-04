@@ -804,7 +804,7 @@ tb.addEventListener('click', e => {
 });
 paintToolbar();
 window.addEventListener('pagehide', () => { if (ink) ink.flush(); push(); });
-const VER = 14;     // index.html의 app.js?v= 와 같게
+const VER = 15;     // index.html의 app.js?v= 와 같게
 async function checkUpdate() {
   try {
     const t = await fetch('index.html?t=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
