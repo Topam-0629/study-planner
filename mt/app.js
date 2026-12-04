@@ -208,6 +208,7 @@ function scoreText(s) {
 const dayDone = n => !!(items['day-' + n] && items['day-' + n].done);
 function setDayDone(n, v) { items['day-' + n] = { done: v, ts: Date.now() }; saveItemsLocal(); queuePush('items'); }
 function dayLabel(d) {
+  if (d.label) return d.label;           // 장문 '지문 번갈아' 일차처럼 묶음이 여러 개면 days.json에 이름이 있음
   return d.ranges.map(([t, a, b]) => `${pad2(t)} ${D.types[t - 1]} ${pad2(a)}~${pad2(b)}번`).join(' · ');
 }
 
@@ -254,7 +255,7 @@ function viewHome() {
     const s = stats(d.ids), fin = dayDone(d.day) || s.done === s.n;
     h += `<a class="card ${fin ? 'done' : ''}" href="#/d/${d.day}/${firstUnsolved(dayIds(d))}">
       <div class="h"><span class="d">${pad2(d.day)}일차</span>${fin ? '<span class="tag">완료</span>' : `<span class="sc">${scoreText(s)}</span>`}</div>
-      <div class="s">${esc(dayLabel(d))}<br>홀수번 ${d.ids.length}문제</div>${bar(s)}</a>`;
+      <div class="s">${esc(dayLabel(d))}<br>${esc(d.kind || '홀수번')} ${d.ids.length}문제</div>${bar(s)}</a>`;
   }
   app.innerHTML = h + '</div>';
 }
@@ -265,7 +266,7 @@ function viewTypes() {
     const ids = D.list.filter(p => p.type === i + 1).map(p => p.id); const s = stats(ids);
     h += `<a class="card ${s.done === s.n ? 'done' : ''}" href="#/t/${i + 1}/${firstUnsolved(typeIds(i + 1))}">
       <div class="h"><span class="d">${pad2(i + 1)} ${esc(name)}</span><span class="sc">${scoreText(s)}</span></div>
-      <div class="s">홀수번 ${ids.length}문제</div>${bar(s)}</a>`;
+      <div class="s">${i + 1 >= 16 ? '지문 번갈아' : '홀수번'} ${ids.length}문제</div>${bar(s)}</a>`;
   });
   app.innerHTML = h + '</div>';
 }
@@ -398,11 +399,11 @@ function viewProblem(ctx, i) {
   setHeader(ctx.title, ctx.back);
   const nReal = ids.filter(x => !isTip(x)).length, nth = ids.slice(0, i).filter(x => !isTip(x)).length;
   let h = `<div class="pv-nav"><span class="where">${isTip(id) ? '유형 TIP' : `${nth} / ${nReal}`}</span>${!isTip(id) ? `<span class="tmr ${graded(id) ? 'done' : ''}" id="timer">${fmt(secOf(id))}</span>` : ''}<span class="muted small">첫 시도 ${scoreText(stats(ids))}</span>${ctx.day ? `<button class="pill ${dayDone(ctx.day.day) ? 'on' : ''}" id="dayDoneBtn">${dayDone(ctx.day.day) ? '완료됨' : '일차 완료 표시'}</button>` : ''}</div><div class="chips">`;
-  ids.forEach((x, j) => { const q = D.P[x]; h += `<a href="${ctx.base}/${j + 1}" class="${status(x)} ${j + 1 === i ? 'cur' : ''}">${isTip(x) ? `TIP ${x.slice(4)}` : ctx.day && ctx.day.ranges.length === 1 ? pad2(q.num) : `${pad2(q.type)}-${pad2(q.num)}`}</a>`; });
+  ids.forEach((x, j) => { const q = D.P[x]; h += `<a href="${ctx.base}/${j + 1}" class="${status(x)} ${j + 1 === i ? 'cur' : ''}">${isTip(x) ? `TIP ${x.slice(4)}` : ctx.day && new Set(ctx.day.ranges.map(r => r[0])).size === 1 ? pad2(q.num) : `${pad2(q.type)}-${pad2(q.num)}`}</a>`; });
   if (isTip(id)) return viewTip(ctx, i, id, h);
   h += `</div><div class="meta"><b>${pad2(p.type)} ${esc(p.typeName)} · ${pad2(p.num)}번</b> · ${esc(p.src)} · 책 ${p.page}쪽${p.day ? ` · ${pad2(p.day)}일차` : ''}${D.stats[id] ? ` · <span class="rate">전국 정답률 ${rateText(id)}</span>` : ''}</div>`;
   h += `<div class="sheet" id="sheet">`;
-  if (p.passage.length) h += `<div class="setlabel">[${p.set}] 지문 — 이 묶음의 홀수번만 풀어요</div>` + p.passage.map((f, j) => imgTag(f, j === p.passage.length - 1 ? 'psg-end' : '')).join('');
+  if (p.passage.length) h += `<div class="setlabel">[${p.set}] 지문 — 이 묶음 문제를 다 풀어요</div>` + p.passage.map((f, j) => imgTag(f, j === p.passage.length - 1 ? 'psg-end' : '')).join('');
   h += p.imgs.map(f => imgTag(f)).join('') + `</div>`;
   h += `<div class="answers" id="answers">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}">${CIRC[n]}</button>`).join('')}</div>
     <div class="result" id="result"></div>
