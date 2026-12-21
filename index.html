@@ -780,11 +780,19 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
   /* ---------- 남는 시간에 당겨오기 (과목별 다음 항목) ---------- */
   /* one: 하루 1개 규칙 과목(당기면 같은 날 2개가 됨), from:"backlog" = 보관함에서 가져옴 */
   var PULL_GROUPS=[
-    {key:"미적",sub:"math",f:function(p){return /^수학-(미적분1\(내신\)|미적분1복습|RPM미적분\(정시\)|미적분1책복습)$/.test(p.trk||"")}},
-    {key:"대수",sub:"math",f:function(p){return /^수학-(대수|자이스토리대수)$/.test(p.trk||"")}},
-    {key:"기하",sub:"geometry",f:function(p){return p.subject==="geometry"}},
-    {key:"물리",sub:"physics",f:function(p){return p.subject==="physics"}},
+    {key:"대수",sub:"math",f:function(p){return /^수학-(시발점대수|자이스토리대수|뉴런대수|수분감대수|대수)$/.test(p.trk||"")}},
+    {key:"미적",sub:"math",f:function(p){return /^수학-(시발점미적분1|자이스토리미적분1|뉴런미적분1|수분감미적분1|미적분1\(내신\)|미적분1복습|RPM미적분\(정시\)|미적분1책복습)$/.test(p.trk||"")}},
+    {key:"확통",sub:"math",f:function(p){return /^수학-(시발점확통|자이스토리확통)$/.test(p.trk||"")}},
+    {key:"독서",sub:"korean",f:function(p){return /^국어-(비문학\(CC\)|스키마N제|비문학\(리트300제\))$/.test(p.trk||"")}},
+    {key:"문법",sub:"korean",f:function(p){return /^국어-(화법과언어|언매총론)$/.test(p.trk||"")}},
+    {key:"문학",sub:"korean",f:function(p){return /^국어-문학/.test(p.trk||"")}},
     {key:"영어",sub:"english",f:function(p){return /^영어/.test(p.trk||"")}},
+    {key:"워마",sub:"english",one:true,f:function(p){return p.trk==="워드마스터"}},
+    {key:"물리",sub:"physics",f:function(p){return p.subject==="physics"}},
+    {key:"화학",sub:"chemistry",f:function(p){return p.subject==="chemistry"}},
+    {key:"통사",sub:"society",f:function(p){return p.subject==="society"}},
+    {key:"통과",sub:"science",f:function(p){return p.subject==="science"}},
+    {key:"기하",sub:"geometry",f:function(p){return p.subject==="geometry"}},
     {key:"쎈 짝수",sub:"geometry",from:"backlog",f:function(p){return /^쎈 기하.*짝수번/.test(p.title||"")}},
     {key:"생명",sub:"biology",one:true,f:function(p){return p.subject==="biology"}},
     {key:"브크",sub:"korean",f:function(p){return p.trk==="국어-비문학(CC)"},bk:true}
@@ -795,7 +803,9 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     if(d==="2026-12-14")return ["기하","쎈 짝수","영어","미적","물리"];
     if(d<="2026-12-16")return ["미적","물리"];
     if(d==="2026-12-17")return ["물리"];
-    return ["대수","미적","브크","영어","기하","물리","생명"];
+    if(d<="2026-12-20")return ["대수","미적","브크","영어","기하","물리","생명"];
+    /* 방학(정시): 수학 → 국어 → 영어 → 탐구 */
+    return ["대수","미적","확통","독서","문법","문학","영어","물리","화학","통사","통과","워마"];
   }
   /* 그 과목 시험일 뒤 항목은 기말 전에는 당기지 않음 */
   var PULL_EXAM={"미적":"2026-12-17","기하":"2026-12-15","영어":"2026-12-15","물리":"2026-12-18","생명":"2026-12-14","쎈 짝수":null};
@@ -907,7 +917,14 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
   /* 오늘 화면 맨 위: 기말 D-day + 오늘의 한마디(날짜마다 고정) */
   function renderDday(){
     var el=$("#dday");if(!el)return;
-    if(S.sel!==today||today>"2026-12-18"){el.hidden=true;return}
+    if(S.sel!==today){el.hidden=true;return}
+    if(today>"2026-12-18"){
+      var KG="2027-03-02", kd=Math.round((parse(KG)-parse(today))/864e5);
+      if(kd<0){el.hidden=true;return}
+      var pl=window.CHEERS_PUSH||[], hh=0;for(var j=0;j<today.length;j++)hh=(hh*31+today.charCodeAt(j))%9973;
+      var mm=pl.length?pl[hh%pl.length]:"";
+      el.innerHTML="개학까지 <b>D-"+kd+"</b>"+(mm?" · "+esc(mm):"");el.hidden=false;return;
+    }
     var t=parse(today), nx=EXAMS.filter(function(x){return x[0]>=today})[0], first=parse(EXAMS[0][0]);
     var dd=Math.round((first-t)/864e5), pool=window.CHEERS_PUSH||[];
     var h=0;for(var i=0;i<today.length;i++)h=(h*31+today.charCodeAt(i))%9973;
@@ -920,7 +937,14 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
 
 
   /* ---------- 주간(크게 보기) ---------- */
+  /* 방학(정시) 하루 공부 시간: 하루 14시간, 일요일·여행(12/23~28)은 0 */
+  var VAC_OFF=[["2026-12-23","2026-12-28"]];
   function dayCap(key){
+    if(key>="2026-12-21"){
+      for(var i=0;i<VAC_OFF.length;i++)if(key>=VAC_OFF[i][0]&&key<=VAC_OFF[i][1])return 0;
+      if(parse(key).getDay()===0)return 0;
+      return key==="2026-12-21"?600:840;
+    }
     if(key>="2026-12-14"&&key<="2026-12-18")return 0;
     if(key>="2026-12-19")return 720;
     var w=parse(key).getDay();return w===6?864:w===0?610:490;
@@ -1024,7 +1048,16 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
       from={month:it.month};to={month:mkey(d.getFullYear(),d.getMonth()+1)};msg=Number(to.month.slice(5))+"월 목표로 미뤘어요";
     }else{
       var dt=parse(it.date);dt.setDate(dt.getDate()+1);
-      from={date:it.date,moved:it.moved||0};to={date:ymd(dt),moved:(it.moved||0)+1};msg="내일("+(dt.getMonth()+1)+"/"+dt.getDate()+")로 미뤘어요";
+      /* 방학 계획: 공부 안 하는 날(일요일·여행)은 건너뛰고 다음 공부일 맨 뒤로 */
+      if(ymd(dt)>="2026-12-21"){var g=0;while(dayCap(ymd(dt))===0&&g<14){dt.setDate(dt.getDate()+1);g++}}
+      var nk=ymd(dt);
+      from={date:it.date,moved:it.moved||0};to={date:nk,moved:(it.moved||0)+1};
+      if(col==="plans"&&it.start&&nk>="2026-12-21"){
+        var est=it.est>0?it.est:(clock2min(it.end)-clock2min(it.start))||30;
+        var last=S.plans.filter(function(p){return p.date===nk&&p.id!==id}).reduce(function(a,p){var e=clock2min(p.end);return isNaN(e)?a:Math.max(a,e)},0);
+        if(last>0&&last+est<=27*60){from.start=it.start;from.end=it.end||"";to.start=pad(Math.floor(last/60))+":"+pad(last%60);to.end=pad(Math.floor((last+est)/60))+":"+pad((last+est)%60)}
+      }
+      msg=(nk===ymd(new Date(parse(it.date).getTime()+864e5))?"내일":"다음 공부일")+"("+(dt.getMonth()+1)+"/"+dt.getDate()+")로 미뤘어요";
     }
     guard("pp/"+id,function(){return S.db.doc(col+"/"+id).update(to)}).then(function(){
       toast(msg,"되돌리기",function(){guard("pp/"+id,function(){return S.db.doc(col+"/"+id).update(from)})});
