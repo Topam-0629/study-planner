@@ -780,9 +780,9 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
   /* ---------- 남는 시간에 당겨오기 (과목별 다음 항목) ---------- */
   /* one: 하루 1개 규칙 과목(당기면 같은 날 2개가 됨), from:"backlog" = 보관함에서 가져옴 */
   var PULL_GROUPS=[
-    {key:"대수",sub:"math",f:function(p){return /^수학-(시발점대수|자이스토리대수|뉴런대수|수분감대수|대수)$/.test(p.trk||"")}},
-    {key:"미적",sub:"math",f:function(p){return /^수학-(시발점미적분1|자이스토리미적분1|뉴런미적분1|수분감미적분1|미적분1\(내신\)|미적분1복습|RPM미적분\(정시\)|미적분1책복습)$/.test(p.trk||"")}},
-    {key:"확통",sub:"math",f:function(p){return /^수학-(시발점확통|자이스토리확통)$/.test(p.trk||"")}},
+    {key:"대수",sub:"math",f:function(p){return /^수학-(시발점대수|자이스토리대수|쎈대수|뉴런대수|수분감대수|대수)$/.test(p.trk||"")}},
+    {key:"미적",sub:"math",f:function(p){return /^수학-(시발점미적분1|자이스토리미적분1|쎈미적분1|뉴런미적분1|수분감미적분1|미적분1\(내신\)|미적분1복습|RPM미적분\(정시\)|미적분1책복습)$/.test(p.trk||"")}},
+    {key:"확통",sub:"math",f:function(p){return /^수학-(시발점확통|자이스토리확통|쎈확통)$/.test(p.trk||"")}},
     {key:"독서",sub:"korean",f:function(p){return /^국어-(비문학\(CC\)|스키마N제|비문학\(리트300제\))$/.test(p.trk||"")}},
     {key:"문법",sub:"korean",f:function(p){return /^국어-(화법과언어|언매총론)$/.test(p.trk||"")}},
     {key:"문학",sub:"korean",f:function(p){return /^국어-문학/.test(p.trk||"")}},
@@ -819,7 +819,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
       return S.backlog.filter(function(p){return !p.done&&g.f(p)}).map(function(p){return {col:"backlog",it:p}}).sort(function(a,b){return num(a.it.title)-num(b.it.title)});
     }
     var lim=today<="2026-12-18"?PULL_EXAM[g.key]:null, rev=today>="2026-12-12";
-    var ok=function(p){return !p.done&&p.date>today&&p.slot!=="marker"&&(rev||!/기말 복습/.test(p.title||""))&&!(lim&&p.date>lim)&&
+    var ok=function(p){return !p.done&&p.date>today&&p.slot!=="marker"&&!(p.avail&&p.avail>today)&&(rev||!/기말 복습/.test(p.title||""))&&!(lim&&p.date>lim)&&
       !(p.trk==="영어 내신"&&p.date==="2026-12-14")&&g.f(p)};
     var c=S.plans.filter(ok).map(function(p){return {col:"plans",it:p,date:p.date,start:p.start}}).concat(
           S.todos.filter(ok).map(function(p){return {col:"todos",it:p,date:p.date,slot:p.slot,order:p.order}}));
@@ -1562,7 +1562,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     [/^시발점 기하/,"시발점 기하"],[/^RPM 기하/,"RPM 기하"],[/^쎈 기하/,"쎈 기하"],[/^자이스토리 기하/,"자이스토리 기하"],
     [/^방인혁/,"방인혁 강의"],[/^기출PICK 역학/,"기출PICK 역학과에너지"],[/^선생님 문제집/,"선생님 문제집"],[/^대치동/,"대치동 비밀특강"],
     [/^시발점 미적분1 복습/,"시발점 미적분1 복습"],[/^시발점 미적분1/,"시발점 미적분1"],[/^쎈 미적분/,"쎈 미적분Ⅰ"],[/^자이스토리 미적분/,"자이스토리 미적분Ⅰ"],
-    [/^시발점 대수/,"시발점 대수"],[/^쎈 대수/,"쎈 대수"],
+    [/^시발점 대수/,"시발점 대수"],[/^쎈 대수/,"쎈 대수"],[/^쎈 확률과 통계/,"쎈 확률과 통계"],[/^시발점 확률과 통계/,"시발점 확률과 통계"],
     [/^자이스토리 영어/,"자이스토리 영어 독해"],[/^마더텅/,"마더텅 미니모의고사"],[/^올인원 베이직/,"올인원 베이직"],[/^올인원/,"올인원"],[/^V구문/,"V구문"],[/^V단어/,"V단어"],[/^워드마스터/,"워드마스터"],
     [/^기출PICK 세포/,"기출PICK 세포와 물질대사"],[/^수능특강/,"수능특강 3회독"],[/^완자/,"완자 개념 읽기"],
     [/^화법과 언어/,"화법과 언어"],[/^강기본1/,"강기본1 문학"],[/^강기본2/,"강기본2 문학"],[/^브레인크래커/,"브레인크래커 CC"],[/^리트/,"리트 300제"],
