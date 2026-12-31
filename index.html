@@ -805,7 +805,56 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     if(d==="2026-12-17")return ["물리"];
     if(d<="2026-12-20")return ["대수","미적","브크","영어","기하","물리","생명"];
     /* 방학(정시): 수학 → 국어 → 영어 → 탐구 */
-    return ["대수","미적","확통","독서","문법","문학","영어","물리","화학","통사","통과","워마"];
+    return pullOrderVac();
+  }
+  /* 방학(정시): 리트를 뺀 남은 계획이 가장 늦게 끝나는 묶음부터. 공개일을 따라가는 묶음은 맨 뒤 */
+  var PULL_VAC=["대수","미적","확통","독서","문법","문학","영어","물리","화학","통사","통과"], PULL_LOW=["영어","문학","통사","통과","문법"];
+  function pullOrderVac(){
+    var info={};
+    PULL_GROUPS.forEach(function(g){
+      if(PULL_VAC.indexOf(g.key)<0)return;
+      S.plans.forEach(function(p){
+        if(p.done||!(p.date>today)||!g.f(p))return;
+        var x=info[g.key]||(info[g.key]={last:"",min:0});
+        if(p.trk==="국어-비문학(리트300제)")return;
+        if(p.date>x.last)x.last=p.date;x.min+=p.est||0;
+      });
+    });
+    var hi=PULL_VAC.filter(function(k){return info[k]&&PULL_LOW.indexOf(k)<0});
+    hi.sort(function(a,b){var x=info[a],y=info[b];return x.last<y.last?1:x.last>y.last?-1:(y.min-x.min)||(PULL_VAC.indexOf(a)-PULL_VAC.indexOf(b))});
+    /* 가장 늦은 것과 3일 안으로 비슷하게 끝나는 묶음끼리는 수학 → 국어 → 탐구 (하루 차이로 화학이 늘 수학보다 앞에 나오지 않게) */
+    if(hi.length&&info[hi[0]].last){
+      var c=parse(info[hi[0]].last);c.setDate(c.getDate()-3);
+      var lim=c.getFullYear()+"-"+pad(c.getMonth()+1)+"-"+pad(c.getDate()), top=hi.filter(function(k){return info[k].last>=lim});
+      top.sort(function(a,b){return PULL_VAC.indexOf(a)-PULL_VAC.indexOf(b)});
+      hi=top.concat(hi.filter(function(k){return info[k].last<lim}));
+    }
+    return hi.concat(PULL_LOW.filter(function(k){return info[k]}),["워마"]);
+  }
+  /* 앞 단계가 안 끝났으면 뒤 단계는 당기지 않음: 앞 강좌에 이 항목보다 이른 미완료가 있으면 뺌 */
+  var PULL_PREREQ={
+    "수학-쎈대수":["수학-시발점대수"],"수학-쎈미적분1":["수학-시발점미적분1"],"수학-시발점확통":["수학-시발점미적분1"],
+    "수학-쎈확통":["수학-시발점확통","수학-쎈미적분1"],"수학-수분감대수":["수학-쎈대수"],"수학-수분감미적분1":["수학-쎈미적분1"],
+    "수학-뉴런대수":["수학-쎈대수","수학-수분감대수"],"수학-뉴런미적분1":["수학-쎈미적분1","수학-수분감미적분1"],
+    "국어-비문학(리트300제)":["국어-비문학(CC)","국어-스키마N제"],"국어-언어총론":["국어-화법과언어"],"영어-올인원":["영어-Syntax"]};
+  var PULL_FIRST={}, PULL_SUM={g:{},math:0};
+  function pullAt(p){var m=clock2min(p.start||"00:00");return p.date+" "+String(10000+(isNaN(m)?0:m)).slice(1)}
+  function pullPrep(){
+    PULL_FIRST={};PULL_SUM={g:{},math:0};
+    S.plans.forEach(function(p){
+      if(!p.done&&p.date&&p.trk&&String(p.id).charAt(0)==="j"){var k=pullAt(p);if(!PULL_FIRST[p.trk]||k<PULL_FIRST[p.trk])PULL_FIRST[p.trk]=k}
+      if(p.date!==today||!(p.est>0))return;
+      PULL_GROUPS.forEach(function(g){if(PULL_VAC.indexOf(g.key)>=0&&g.f(p))PULL_SUM.g[g.key]=(PULL_SUM.g[g.key]||0)+p.est});
+      if(p.subject==="math")PULL_SUM.math+=p.est;
+    });
+  }
+  function pullPreOk(p){
+    return (PULL_PREREQ[p.trk||""]||[]).every(function(t){return !(PULL_FIRST[t]&&PULL_FIRST[t]<pullAt(p))});
+  }
+  /* 한 과목 몰림 방지: 오늘(계획+당긴 것) 한 묶음 240분, 수학 합계 600분을 넘기면 추천하지 않음(가져오기는 됨) */
+  function pullFull(g,est){
+    if(today<"2026-12-21"||PULL_VAC.indexOf(g.key)<0)return false;
+    return (PULL_SUM.g[g.key]||0)+est>240||(g.sub==="math"&&PULL_SUM.math+est>600);
   }
   /* 그 과목 시험일 뒤 항목은 기말 전에는 당기지 않음 */
   var PULL_EXAM={"미적":"2026-12-17","기하":"2026-12-15","영어":"2026-12-15","물리":"2026-12-18","생명":"2026-12-14","쎈 짝수":null};
@@ -820,7 +869,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     }
     var lim=today<="2026-12-18"?PULL_EXAM[g.key]:null, rev=today>="2026-12-12";
     var ok=function(p){return !p.done&&p.date>today&&p.slot!=="marker"&&!(p.avail&&p.avail>today)&&(rev||!/기말 복습/.test(p.title||""))&&!(lim&&p.date>lim)&&
-      !(p.trk==="영어 내신"&&p.date==="2026-12-14")&&g.f(p)};
+      !(p.trk==="영어 내신"&&p.date==="2026-12-14")&&g.f(p)&&pullPreOk(p)};
     var c=S.plans.filter(ok).map(function(p){return {col:"plans",it:p,date:p.date,start:p.start}}).concat(
           S.todos.filter(ok).map(function(p){return {col:"todos",it:p,date:p.date,slot:p.slot,order:p.order}}));
     c.sort(function(a,b){var x=pullKey(a),y=pullKey(b);for(var i=0;i<3;i++){if(x[i]<y[i])return -1;if(x[i]>y[i])return 1}return 0});
@@ -832,6 +881,7 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
   function renderPull(){
     var sec=$("#pull-sec");if(!sec)return;
     if(S.sel!==today||loading()||!S.db){sec.hidden=true;return}
+    pullPrep();
     var exam=today<="2026-12-13", lp=lastPull(), wantBk=exam&&lp==="exam", rows="", T0=pullMin(), ord=pullOrder(today);
     /* 새벽 3시(27:00)를 넘기지 않게: 가져올 자리부터 27:00까지만 씀 */
     var room=27*60-clock2min(pullStart("",0).start), T=Math.max(0,Math.min(T0,room));
@@ -844,25 +894,25 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
     var info=groups.map(function(g){
       var L=pullList(g);if(!L.length)return null;
       var n=0,sum=0;for(var i=0;i<L.length;i++){var e=L[i].it.est>0?L[i].it.est:30;if(sum+e>T)break;sum+=e;n++}
-      return {g:g,L:L,n:n,sum:sum};
+      return {g:g,L:L,n:n,sum:sum,full:pullFull(g,L[0].it.est>0?L[0].it.est:30)};
     }).filter(Boolean);
     var rec=null;
-    info.forEach(function(x){if(rec||x.g.one||!x.n)return;if(exam&&(x.g.bk?!wantBk:wantBk))return;rec=x});
-    if(!rec)info.forEach(function(x){if(!rec&&!x.g.one&&x.n)rec=x});   /* 차례 과목이 시간 안에 안 들어가면 들어가는 다른 과목 */
+    info.forEach(function(x){if(rec||x.g.one||!x.n||x.full)return;if(exam&&(x.g.bk?!wantBk:wantBk))return;rec=x});
+    if(!rec)info.forEach(function(x){if(!rec&&!x.g.one&&x.n&&!x.full)rec=x});   /* 차례 과목이 시간 안에 안 들어가면 들어가는 다른 과목 */
     var rank=0;
     info.forEach(function(x){
       var g=x.g,it=x.L[0].it,sb=subj(g.sub),d=it.date?parse(it.date):null,nx=exam&&(g.bk?wantBk:!wantBk);
-      if(ord&&!g.bk&&!g.one&&x!==rec)rank++;
-      var badge=x===rec?'<span class="pr">추천</span>':(ord&&!g.bk&&!g.one?'<span class="rk">'+rank+'순위</span>':"");
-      var note=g.one?"하루 1개 과목이라 되도록 안 당겨요":(x.n?(x.n>1?T+"분이면 "+x.n+"개까지 (하나씩 가져오기)":T+"분 안에 끝나요"):(it.est||30)+"분짜리라 "+(T<T0?"새벽 3시 전에":T+"분 안에")+" 안 끝나요");
-      rows+='<li><button class="pullbtn'+(nx?" next":"")+(x.n&&!g.one?"":" over")+'" style="--c:'+esc(sb.color)+'" data-act="pull" data-col="'+x.L[0].col+'" data-id="'+esc(it.id)+'" data-bk="'+(g.bk?1:0)+'">'+
+      if(ord&&!g.bk&&!g.one&&!x.full&&x!==rec)rank++;
+      var badge=x===rec?'<span class="pr">추천</span>':(ord&&!g.bk&&!g.one&&!x.full?'<span class="rk">'+rank+'순위</span>':"");
+      var note=g.one?"하루 1개 과목이라 되도록 안 당겨요":x.full?"오늘 이 과목이 이미 많아서 다른 과목을 추천해요":(x.n?(x.n>1?T+"분이면 "+x.n+"개까지 (하나씩 가져오기)":T+"분 안에 끝나요"):(it.est||30)+"분짜리라 "+(T<T0?"새벽 3시 전에":T+"분 안에")+" 안 끝나요");
+      rows+='<li><button class="pullbtn'+(nx?" next":"")+(x.n&&!g.one&&!x.full?"":" over")+'" style="--c:'+esc(sb.color)+'" data-act="pull" data-col="'+x.L[0].col+'" data-id="'+esc(it.id)+'" data-bk="'+(g.bk?1:0)+'">'+
         '<span class="pg">'+esc(g.key)+'</span><span class="pt">'+esc(it.title)+'<span class="pn">'+esc(note)+'</span></span>'+badge+'<span class="pm">'+(it.est>0?it.est+"분":"")+(d?" · "+(d.getMonth()+1)+"/"+d.getDate():" · 보관함")+'</span></button></li>';
     });
     sec.hidden=!rows;
     $("#pulls").innerHTML=rows;
     $("#pull-time").innerHTML='<span class="hint" style="align-self:center">남은 시간</span>'+PULL_TIMES.map(function(m){return '<button data-act="pull-min" data-min="'+m+'" aria-pressed="'+(m===T)+'">'+(m<60?m+"분":m===60?"1시간":"1시간 반+")+'</button>'}).join("");
     var st0=pullStart("",0).start, left=room<T0&&room>0?"가져오면 "+showT(st0)+"부터라 새벽 3시까지 "+room+"분 남아요(끝낸 항목은 체크해 주세요). ":"";
-    $("#pull-hint").textContent=left+(room<=0?"새벽 3시까지 남은 시간이 없어요. 오늘은 여기까지!":"오늘 계획을 다 끝내고 남은 시간을 고른 뒤 '추천'을 두 번 누르세요. 하나 끝내면 다시 고르면 돼요."+(exam?" 지금은 "+(wantBk?"브크":"시험 과목")+" 차례예요"+(rec&&(rec.g.bk?!wantBk:wantBk)?"(시간 안에 들어가는 게 없어서 다른 과목을 추천해요)":"")+".":""));
+    $("#pull-hint").textContent=left+(room<=0?"새벽 3시까지 남은 시간이 없어요. 오늘은 여기까지!":(rec||exam?"오늘 계획을 다 끝내고 남은 시간을 고른 뒤 '추천'을 두 번 누르세요. 하나 끝내면 다시 고르면 돼요.":"고른 시간 안에 끝나는 추천이 없어요. 남은 시간을 늘리거나, 원하는 과목을 두 번 누르세요.")+(exam?" 지금은 "+(wantBk?"브크":"시험 과목")+" 차례예요"+(rec&&(rec.g.bk?!wantBk:wantBk)?"(시간 안에 들어가는 게 없어서 다른 과목을 추천해요)":"")+".":""));
   }
   function pullStart(id,est){
     var n=studyNow(), nowMin=n.getHours()*60+n.getMinutes()+180;
@@ -907,8 +957,8 @@ body[data-view="week"] .pane-month,body[data-view="week"] .pane-day{display:none
       return;
     }
     var est=it.est>0?it.est:30, t2=pullStart(id,est);
-    var from={date:it.date,start:it.start,end:it.end||"",pulled:it.pulled||0};
-    var to={date:today,start:t2.start,end:t2.end,pulled:(it.pulled||0)+1};
+    var from={date:it.date,start:it.start,end:it.end||"",pulled:it.pulled||0,pulled_from:it.pulled_from||null};
+    var to={date:today,start:t2.start,end:t2.end,pulled:(it.pulled||0)+1,pulled_from:it.date};   /* 원래 날짜: 새벽 자동 다시 펴기가 얼마나 앞섰는지 셀 때 씀 */
     pullSave("pl/"+id,function(){return S.db.doc("plans/"+id).update(to)},function(){
       setLast(turn);
       toast("오늘 "+showT(to.start)+"에 가져왔어요","되돌리기",function(){pullSave("pl/"+id,function(){return S.db.doc("plans/"+id).update(from)},function(){setLast(prev);toast("되돌렸어요")})});
